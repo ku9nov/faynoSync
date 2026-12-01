@@ -98,10 +98,13 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
   // 0 means "leave root's expiry where it is": tuf-kms keeps the current one
   // when the flag is absent, and a rotation of an online role has no reason to
   // move it by default.
+  // Clamped at render, not stored: a transient key count while typing must not overwrite the requested threshold.
+  const effectiveThreshold = Math.min(threshold, keyCount);
+
   const rotateCommand = [
     `tuf-kms rotate role ${selectedRole}`,
     `  --keys ${keyCount}`,
-    `  --threshold ${threshold}`,
+    `  --threshold ${effectiveThreshold}`,
     ...(expirationDays > 0 ? [`  --root-expires ${expirationDays}`] : []),
   ].join(' \\\n');
 
@@ -110,11 +113,6 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
     setRootMetadataAppName(null);
   }, [selectedApp]);
 
-  useEffect(() => {
-    if (threshold > keyCount) {
-      setThreshold(keyCount);
-    }
-  }, [keyCount, threshold]);
 
   const fetchCurrentRootMetadata = async (showSuccessToast: boolean): Promise<boolean> => {
     if (!selectedApp) {
@@ -467,7 +465,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
                   type="number"
                   min={1}
                   max={keyCount}
-                  value={threshold}
+                  value={effectiveThreshold}
                   onChange={(e) => setThreshold(Math.max(1, parseInt(e.target.value, 10) || 1))}
                   className="w-full bg-theme-input text-theme-primary border border-theme rounded-lg px-4 py-2"
                 />

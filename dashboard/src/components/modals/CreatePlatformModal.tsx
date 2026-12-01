@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useBackdropClose } from '../../hooks/useBackdropClose';
 import { usePlatformQuery, Updater } from '@/hooks/use-query/usePlatformQuery';
 import { UpdatersSelector } from '@/components/common/UpdatersSelector';
+import { ModalFeedback } from '@/components/common/ModalFeedback';
+import { apiErrorMessage } from '@/config/axios';
 import {
   BTN_GHOST,
   BTN_PRIMARY,
@@ -21,15 +23,26 @@ interface CreatePlatformModalProps {
 export const CreatePlatformModal: React.FC<CreatePlatformModalProps> = ({ onClose }) => {
   const { createPlatform } = usePlatformQuery();
   const [name, setName] = useState('');
+  const [error, setError] = useState<{ error: string; details?: string } | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [updaters, setUpdaters] = useState<Updater[]>([
     { type: 'manual', default: true }
   ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (name.trim() && updaters.length > 0) {
-      await createPlatform(name.trim(), updaters);
-      onClose();
+    // One request at a time: a late failure from an earlier submit must not overwrite the current error.
+    if (!isSubmitting && name.trim() && updaters.length > 0) {
+      setIsSubmitting(true);
+      setError(null);
+      try {
+        await createPlatform(name.trim(), updaters);
+        onClose();
+      } catch (err) {
+        setError({ error: apiErrorMessage(err, 'Failed to create platform') });
+      } finally {
+        setIsSubmitting(false);
+      }
     }
   };
 
@@ -38,6 +51,7 @@ export const CreatePlatformModal: React.FC<CreatePlatformModalProps> = ({ onClos
   return (
     <div className={MODAL_OVERLAY} {...backdropProps}>
       <div className={`${MODAL_SURFACE} w-[500px] max-h-[80vh] overflow-y-auto`}>
+        <ModalFeedback error={error} setError={setError} />
         <div className={MODAL_HEADER}>
           <h2 className={MODAL_TITLE}>Create platform</h2>
           <button onClick={onClose} className={MODAL_CLOSE} aria-label="Close">
@@ -56,13 +70,13 @@ export const CreatePlatformModal: React.FC<CreatePlatformModalProps> = ({ onClos
               id="name"
               name="name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => { setName(e.target.value); setError(null); }}
               className={FIELD_INPUT}
               required
             />
           </div>
           <div className="mb-6">
-            <UpdatersSelector updaters={updaters} onChange={setUpdaters} />
+            <UpdatersSelector updaters={updaters} onChange={(next) => { setUpdaters(next); setError(null); }} />
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className={BTN_GHOST}>
@@ -70,7 +84,7 @@ export const CreatePlatformModal: React.FC<CreatePlatformModalProps> = ({ onClos
             </button>
             <button
               type="submit"
-              disabled={!name.trim() || updaters.length === 0}
+              disabled={isSubmitting || !name.trim() || updaters.length === 0}
               className={BTN_PRIMARY}
             >
               Create
