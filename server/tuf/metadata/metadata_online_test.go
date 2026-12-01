@@ -525,7 +525,6 @@ func (f *forceUpdateMockFactory) CreateStorageClient() (utils.StorageClient, err
 	return f.client, nil
 }
 
-// To verify: In forceOnlineMetadataUpdate change the error message when timestamp role is missing; test will fail (wrong message).
 func TestForceOnlineMetadataUpdate_TimestampRoleNotFound(t *testing.T) {
 	ctx := context.Background()
 	mr := miniredis.RunT(t)
@@ -534,11 +533,12 @@ func TestForceOnlineMetadataUpdate_TimestampRoleNotFound(t *testing.T) {
 
 	rootNoTimestamp := models.RootMetadata{
 		Signed: models.Signed{
-			Type:    "root",
-			Version: 1,
-			Expires: time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339),
-			Keys:    map[string]models.Key{},
-			Roles:   map[string]models.Role{"snapshot": {KeyIDs: []string{"sid"}, Threshold: 1}, "targets": {KeyIDs: []string{"tid"}, Threshold: 1}},
+			Type:        "root",
+			SpecVersion: "1.0.31",
+			Version:     1,
+			Expires:     time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339),
+			Keys:        map[string]models.Key{},
+			Roles:       map[string]models.Role{"root": {KeyIDs: []string{"rid"}, Threshold: 1}, "snapshot": {KeyIDs: []string{"sid"}, Threshold: 1}, "targets": {KeyIDs: []string{"tid"}, Threshold: 1}},
 		},
 	}
 	rootBody, err := json.Marshal(rootNoTimestamp)
@@ -563,7 +563,8 @@ func TestForceOnlineMetadataUpdate_TimestampRoleNotFound(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Nil(t, updatedRoles)
-	assert.Contains(t, err.Error(), "timestamp role not found in root metadata")
+	// go-tuf >= 2.5 rejects a root without all top-level roles at parse time, before our own check.
+	assert.Contains(t, err.Error(), `missing required top-level role "timestamp"`)
 }
 
 // To verify: In forceOnlineMetadataUpdate change the error message when snapshot role is missing; test will fail (wrong message).
@@ -602,7 +603,8 @@ func TestForceOnlineMetadataUpdate_SnapshotRoleNotFound(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Nil(t, updatedRoles)
-	assert.Contains(t, err.Error(), "snapshot role not found in root metadata")
+	// go-tuf >= 2.5 rejects a root without all top-level roles at parse time, before our own check.
+	assert.Contains(t, err.Error(), `missing required top-level role "snapshot"`)
 }
 
 // To verify: In forceOnlineMetadataUpdate change the error message when targets role is missing; test will fail (wrong message).
@@ -640,7 +642,8 @@ func TestForceOnlineMetadataUpdate_TargetsRoleNotFound(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Nil(t, updatedRoles)
-	assert.Contains(t, err.Error(), "targets role not found in root metadata")
+	// go-tuf >= 2.5 rejects a root without all top-level roles at parse time, before our own check.
+	assert.Contains(t, err.Error(), `missing required top-level role "targets"`)
 }
 
 // To verify: In forceOnlineMetadataUpdate change the error message when timestamp key load fails; test will fail (wrong message).

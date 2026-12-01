@@ -217,7 +217,7 @@ func TestPostMetadataSign_DelegatedVersionNotMonotonic_ReturnsBadRequest(t *test
 	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	mr.Set("BOOTSTRAP_admin_myapp", "done")
 	mr.Set("DELEGATED_SIGNING_admin_myapp", `{
-		"signed":{"_type":"targets","version":1,"expires":"2030-01-01T00:00:00Z","targets":{}},
+		"signed":{"_type":"targets","spec_version":"1.0.31","version":1,"expires":"2030-01-01T00:00:00Z","targets":{}},
 		"signatures":[{"keyid":"already-present","sig":"aa"}]
 	}`)
 

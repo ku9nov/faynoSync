@@ -653,7 +653,7 @@ func TestRemoveArtifactsFromDelegatedRole_DownloadFails_ReturnsError(t *testing.
 	assert.Contains(t, err.Error(), "failed to download updates metadata")
 }
 
-// To verify: In removeArtifactsFromDelegatedRole remove the "delegation has no targets" branch; test may not cover (false, nil).
+// go-tuf >= 2.5 refuses to load "targets": null, so an empty delegation is stored as an empty map.
 func TestRemoveArtifactsFromDelegatedRole_DelegationHasNoTargets_ReturnsFalseNil(t *testing.T) {
 	repo, storeDir, keyDir, tmpDir, redisClient, cleanup := makeRemoveArtifactsFromDelegatedRoleEnv(t, testAdminName, testAppName)
 	defer cleanup()
@@ -661,7 +661,7 @@ func TestRemoveArtifactsFromDelegatedRole_DelegationHasNoTargets_ReturnsFalseNil
 	// Overwrite 1.updates.json with delegation that has no targets (empty Signed.Targets)
 	delegationExp := tuf_utils.HelperExpireIn(90)
 	emptyTargets := tuf_metadata.Targets(delegationExp)
-	emptyTargets.Signed.Targets = nil
+	emptyTargets.Signed.Targets = map[string]*tuf_metadata.TargetFiles{}
 	emptyTargets.Signed.Version = 1
 	repo.SetTargets("updates", emptyTargets)
 	targetsKeyID := repo.Root().Signed.Roles["targets"].KeyIDs[0]
