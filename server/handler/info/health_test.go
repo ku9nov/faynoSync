@@ -63,3 +63,22 @@ func TestHealthTUFBumperHeartbeat(t *testing.T) {
 	require.NoError(t, mr.Set("TUF_ONLINE_BUMP_LAST_OK", time.Now().UTC().Add(-11*time.Minute).Format(time.RFC3339)))
 	assert.Equal(t, checkFail, checkTUFBumper(ctx, rc, env), "stale")
 }
+
+func TestHealthStalledProbeDoesNotBlockPastDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	release := make(chan struct{})
+	defer close(release)
+
+	probes := map[string]func(context.Context) string{
+		"disk":  func(context.Context) string { <-release; return checkOK },
+		"redis": func(context.Context) string { return checkOK },
+	}
+
+	start := time.Now()
+	checks := collectProbes(ctx, probes, map[string]bool{})
+
+	assert.Less(t, time.Since(start), time.Second)
+	assert.Equal(t, checkFail, checks["disk"].Status)
+	assert.Equal(t, checkOK, checks["redis"].Status)
+}

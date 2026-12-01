@@ -74,25 +74,7 @@ func runHealthChecks(parent context.Context, mongoClient *mongo.Client, redisCli
 	}
 	timed := map[string]bool{"mongodb": true, "redis": true, "storage": true}
 
-	checks := make(map[string]healthCheckResult, len(probes))
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	for name, probe := range probes {
-		wg.Add(1)
-		go func(name string, probe func(context.Context) string) {
-			defer wg.Done()
-			start := time.Now()
-			result := healthCheckResult{Status: probe(ctx)}
-			if timed[name] && result.Status != checkSkipped {
-				ms := time.Since(start).Milliseconds()
-				result.LatencyMS = &ms
-			}
-			mu.Lock()
-			checks[name] = result
-			mu.Unlock()
-		}(name, probe)
-	}
-	wg.Wait()
+	checks := collectProbes(ctx, probes, timed)
 
 	resp := healthResponse{Status: "healthy", Checks: checks}
 	for name, result := range checks {
@@ -108,6 +90,44 @@ func runHealthChecks(parent context.Context, mongoClient *mongo.Client, redisCli
 		resp.Status = "degraded"
 	}
 	return resp, http.StatusOK
+}
+
+type probeResult struct {
+	name   string
+	result healthCheckResult
+}
+
+// Waits only until ctx is done: some probes (statfs on a hung mount) ignore ctx, and
+// HealthCheck holds healthCacheMu for the whole run, so an unbounded wait stalls every /health.
+func collectProbes(ctx context.Context, probes map[string]func(context.Context) string, timed map[string]bool) map[string]healthCheckResult {
+	results := make(chan probeResult, len(probes))
+	for name, probe := range probes {
+		go func(name string, probe func(context.Context) string) {
+			start := time.Now()
+			result := healthCheckResult{Status: probe(ctx)}
+			if timed[name] && result.Status != checkSkipped {
+				ms := time.Since(start).Milliseconds()
+				result.LatencyMS = &ms
+			}
+			results <- probeResult{name: name, result: result}
+		}(name, probe)
+	}
+
+	checks := make(map[string]healthCheckResult, len(probes))
+	for len(checks) < len(probes) {
+		select {
+		case r := <-results:
+			checks[r.name] = r.result
+		case <-ctx.Done():
+			for name := range probes {
+				if _, ok := checks[name]; !ok {
+					logrus.Errorf("Health check: %s did not finish within %s", name, healthCheckTimeout)
+					checks[name] = healthCheckResult{Status: checkFail}
+				}
+			}
+		}
+	}
+	return checks
 }
 
 func checkMongo(ctx context.Context, mongoClient *mongo.Client) string {

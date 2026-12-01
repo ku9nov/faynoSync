@@ -350,6 +350,7 @@ export const EditVersionModal: React.FC<EditVersionModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (isLoading || isSuccess) return;
     setIsLoading(true);
     setError(null);
     try {
@@ -1061,7 +1062,7 @@ export const EditVersionModal: React.FC<EditVersionModalProps> = ({
             <button
               type="submit"
               className={BTN_PRIMARY}
-              disabled={Boolean(selectedFiles.length > 0 &&
+              disabled={isLoading || isSuccess || Boolean(selectedFiles.length > 0 &&
                 ((platforms.length > 0 && !platform) ||
                  (architectures.length > 0 && !arch) ||
                  (showUpdaterDropdown && updater === '')))}

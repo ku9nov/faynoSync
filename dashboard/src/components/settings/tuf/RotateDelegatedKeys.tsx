@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import axiosInstance, { type ApiError } from '@/config/axios';
 import { useToast } from '@/hooks/useToast';
 import { deleteSigningMetadata } from '@/components/settings/tuf/deleteSigningMetadata';
@@ -111,13 +111,10 @@ export const RotateDelegatedKeys: React.FC<RotateDelegatedKeysProps> = ({
 
   const normalizedRoleName = roleName.trim() || 'default';
 
-  useEffect(() => {
-    if (threshold > keyCount) {
-      setThreshold(keyCount);
-    }
-  }, [keyCount, threshold]);
+  // Clamped at render, not stored: a transient key count while typing must not overwrite the requested threshold.
+  const effectiveThreshold = Math.min(threshold, keyCount);
 
-  const rotateCommand = `tuf-kms rotate delegated ${normalizedRoleName} \\\n  --keys ${keyCount} \\\n  --threshold ${threshold}`;
+  const rotateCommand = `tuf-kms rotate delegated ${normalizedRoleName} \\\n  --keys ${keyCount} \\\n  --threshold ${effectiveThreshold}`;
 
   const handleCopyToClipboard = async (value: string, successMessage: string) => {
     try {
@@ -438,7 +435,7 @@ export const RotateDelegatedKeys: React.FC<RotateDelegatedKeysProps> = ({
                   type="number"
                   min={1}
                   max={keyCount}
-                  value={threshold}
+                  value={effectiveThreshold}
                   onChange={(e) => setThreshold(Math.max(1, parseInt(e.target.value, 10) || 1))}
                   className="w-full bg-theme-input text-theme-primary border border-theme rounded-lg px-4 py-2"
                 />

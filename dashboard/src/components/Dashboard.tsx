@@ -329,7 +329,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         Critical: selectedVersion.Critical,
         Intermediate: selectedVersion.Intermediate,
         RolloutPercent: selectedVersion.RolloutPercent,
-        Changelog: selectedVersion.Changelog[0]?.Changes || '',
+        Changelog: selectedVersion.Changelog?.[0]?.Changes || '',
         Artifacts: selectedVersion.Artifacts,
       },
     [selectedVersion]

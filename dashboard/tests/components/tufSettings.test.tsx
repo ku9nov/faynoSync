@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'react-toastify';
 import { HttpResponse } from 'msw';
 import { server } from '../msw';
 import { renderWithProviders } from '../render';
@@ -368,10 +369,13 @@ describe('history tasks', () => {
   it('checks a task on demand and reports failures', async () => {
     localStorage.setItem('tuf-history', JSON.stringify([entry({ status: 'success' })]));
     const { user } = renderWithProviders(<TufSettings />);
-    await user.click(await screen.findByTitle('Check task status'));
+    const checkButton = await screen.findByTitle('Check task status');
+    // Toasts are global: drop any left by an earlier test so only this check's toast is counted.
+    act(() => toast.dismiss());
+    await waitFor(() => expect(screen.queryAllByText('TUF task loaded successfully!')).toHaveLength(0));
+    await user.click(checkButton);
     await waitFor(() => expect(lastCall('GET', '/tuf/v1/task')?.query.get('task_id')).toBe('pub-9'));
-    // Toasts are global: a request still in flight from an earlier test can add a second copy.
-    expect((await screen.findAllByText('TUF task loaded successfully!')).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getAllByText('TUF task loaded successfully!')).toHaveLength(1));
     server.use(route('get', '/tuf/v1/task', () => HttpResponse.json({ message: 'task expired' }, { status: 404 })));
     await user.click(screen.getByTitle('Check task status'));
     expect(await screen.findByText('task expired')).toBeInTheDocument();

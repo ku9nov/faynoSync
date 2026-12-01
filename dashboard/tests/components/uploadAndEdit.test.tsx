@@ -4,6 +4,7 @@ import { HttpResponse } from 'msw';
 import { server } from '../msw';
 import { renderWithProviders } from '../render';
 import { callsTo, db, lastCall, route, useFakeApi, version } from '../fakeApi';
+import type { UserEvent } from '@testing-library/user-event';
 import { file, pick } from '../helpers';
 import { UploadModal } from '@/components/modals/UploadModal';
 import { HomePage } from '@/pages/HomePage';
@@ -70,23 +71,32 @@ describe('UploadModal', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it('omits the manual updater and sends the tauri signature', async () => {
-    server.use(route('post', '/upload', () => HttpResponse.json({})));
-    const { user } = renderUpload();
+  const fillTauriUpload = async (user: UserEvent) => {
     await pick(user, 'App name', 'alpha');
     await user.type(screen.getByPlaceholderText('e.g., 0.0.1.0'), '1.0.0');
     await pick(user, 'Platform', 'macos');
     await pick(user, 'Updater', 'tauri');
     await user.type(screen.getByPlaceholderText('Enter signature for Tauri updater'), 'sig==');
     await user.upload(fileInput(), file('app.tar.gz'));
+  };
+
+  it('sends the tauri signature', async () => {
+    server.use(route('post', '/upload', () => HttpResponse.json({})));
+    const { user } = renderUpload();
+    await fillTauriUpload(user);
     await user.click(screen.getByRole('button', { name: 'Upload' }));
     await waitFor(() => expect(lastCall('POST', '/upload')).toBeDefined());
     expect(lastCall('POST', '/upload').form?.data).toMatchObject({ updater: 'tauri', signature: 'sig==' });
+  });
 
+  it('omits the manual updater and the stale tauri signature', async () => {
+    server.use(route('post', '/upload', () => HttpResponse.json({})));
+    const { user } = renderUpload();
+    await fillTauriUpload(user);
     await pick(user, 'Updater', 'manual');
     expect(screen.queryByPlaceholderText('Enter signature for Tauri updater')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Upload' }));
-    await waitFor(() => expect(callsTo('POST', '/upload')).toHaveLength(2));
+    await waitFor(() => expect(callsTo('POST', '/upload')).toHaveLength(1));
     const data = lastCall('POST', '/upload').form?.data as Record<string, unknown>;
     expect(data.updater).toBeUndefined();
     expect(data.signature).toBeUndefined();
@@ -155,6 +165,24 @@ describe('EditVersionModal', () => {
 
   const updateHandler = () =>
     route('post', '/apps/update', () => HttpResponse.json({ updatedResult: { Updated: true } }));
+
+  it('blocks a second save while the first one is finishing', async () => {
+    let release: () => void = () => {};
+    server.use(
+      route('post', '/apps/update', async () => {
+        await new Promise<void>((r) => { release = r; });
+        return HttpResponse.json({ updatedResult: { Updated: true } });
+      }),
+    );
+    const { user } = await openEditor();
+    const save = screen.getByRole('button', { name: 'Save changes' });
+    await user.click(save);
+    await waitFor(() => expect(save).toBeDisabled());
+    await user.click(save);
+    release();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit version 1.0.1' })).toBeNull());
+    expect(callsTo('POST', '/apps/update')).toHaveLength(1);
+  });
 
   it('saves flags, changelog and rollout', async () => {
     server.use(updateHandler());
@@ -286,6 +314,8 @@ describe('EditVersionModal', () => {
       version: '1.0.1',
       artifacts_to_delete: ['0'],
     });
+    // The request is recorded before the editor receives the response and writes history.
+    expect(await screen.findByText('Artifact unsigned')).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem('tuf-history')!)[0]).toMatchObject({
       operation: 'unsign',
       taskId: 'unsign-1',
@@ -415,7 +445,7 @@ describe('EditVersionModal', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     tufApp();
     server.use(route('post', '/tuf/v1/artifacts/delete', () => HttpResponse.json({ data: { task_id: 'unsign-2' } })));
-    const { user } = await openEditor({
+    const { user, queryClient } = await openEditor({
       Artifacts: [{ ID: 'a', link: 'l1', platform: 'linux', arch: 'amd64', package: '.deb', TufTaskID: 't', TufSigned: true }],
     });
     expect(within(editor()).getByText('signed')).toBeInTheDocument();
@@ -423,9 +453,14 @@ describe('EditVersionModal', () => {
     vi.advanceTimersByTime(150);
     await user.click(within(editor()).getByRole('button', { name: 'Unsign artifact from TUF' }));
     expect(await within(editor()).findByText('unsigned')).toBeInTheDocument();
-    const before = callsTo('GET', '/search').length;
+    const appsUpdatedAt = () =>
+      Math.max(0, ...queryClient.getQueryCache().findAll({ queryKey: ['apps'] }).map((q) => q.state.dataUpdatedAt));
+    const before = appsUpdatedAt();
     vi.advanceTimersByTime(2000);
-    await waitFor(() => expect(callsTo('GET', '/search').length).toBeGreaterThan(before));
+    // The request reaching MSW is not enough: wait until the stale "signed" response is in the cache.
+    await waitFor(() => expect(appsUpdatedAt()).toBeGreaterThan(before));
+    const cached = queryClient.getQueryCache().findAll({ queryKey: ['apps'] }).map((q) => JSON.stringify(q.state.data));
+    expect(cached.some((d) => d.includes('"TufSigned":true'))).toBe(true);
     vi.advanceTimersByTime(150);
     await new Promise((r) => setTimeout(r, 50));
     expect(within(editor()).getByText('unsigned')).toBeInTheDocument();

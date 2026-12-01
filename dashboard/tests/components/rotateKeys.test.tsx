@@ -142,6 +142,9 @@ describe('RotateRoleKeys', () => {
     );
     await setNumber(user, count, '2');
     await waitFor(() => expect(pre(/tuf-kms rotate role/)).toContain('--threshold 2'));
+    // Typing 20 passes through 2; the requested threshold of 3 must survive it.
+    await setNumber(user, count, '20');
+    expect(pre(/tuf-kms rotate role/)).toContain('--keys 20 \\\n  --threshold 3');
   });
 
   it('submits the root that authorises the new role keys', async () => {
@@ -181,6 +184,12 @@ describe('RotateDelegatedKeys', () => {
     const [count] = screen.getAllByRole('spinbutton');
     await setNumber(user, count, '2');
     expect(pre(/tuf-kms rotate delegated/)).toBe('tuf-kms rotate delegated beta-role \\\n  --keys 2 \\\n  --threshold 1');
+    const [, threshold] = screen.getAllByRole('spinbutton');
+    await setNumber(user, threshold, '2');
+    await setNumber(user, count, '1');
+    expect(pre(/tuf-kms rotate delegated/)).toContain('--keys 1 \\\n  --threshold 1');
+    await setNumber(user, count, '12');
+    expect(pre(/tuf-kms rotate delegated/)).toContain('--keys 12 \\\n  --threshold 2');
   });
 
   it('keeps the threshold within the key count', async () => {

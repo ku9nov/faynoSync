@@ -31,6 +31,7 @@ export const CreatePlatformModal: React.FC<CreatePlatformModalProps> = ({ onClos
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (name.trim() && updaters.length > 0) {
+      setError(null);
       try {
         await createPlatform(name.trim(), updaters);
         onClose();
@@ -64,13 +65,13 @@ export const CreatePlatformModal: React.FC<CreatePlatformModalProps> = ({ onClos
               id="name"
               name="name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => { setName(e.target.value); setError(null); }}
               className={FIELD_INPUT}
               required
             />
           </div>
           <div className="mb-6">
-            <UpdatersSelector updaters={updaters} onChange={setUpdaters} />
+            <UpdatersSelector updaters={updaters} onChange={(next) => { setUpdaters(next); setError(null); }} />
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className={BTN_GHOST}>

@@ -231,6 +231,17 @@ describe('delete one version', () => {
   });
 });
 
+describe('versions without a changelog', () => {
+  // A nil Go slice is serialised as null; selecting such a version for any action must not crash.
+  it('opens Delete for a version whose Changelog is null', async () => {
+    db.versions = [version('1', { Changelog: null })];
+    const { user } = renderApp();
+    await screen.findByTitle('Version 1.0.1');
+    await user.click(within(versionCard('1.0.1')).getByRole('button', { name: 'Delete' }));
+    expect(screen.getByPlaceholderText('Enter current version')).toBeInTheDocument();
+  });
+});
+
 describe('bulk delete', () => {
   beforeEach(() => {
     db.versions = Array.from({ length: 12 }, (_, i) =>
@@ -311,10 +322,16 @@ describe('bulk delete', () => {
 
   it('reports a partial failure and orphaned artifacts', async () => {
     let call = 0;
+    let rejected: string[] = [];
     server.use(
-      route('delete', '/apps/delete', () => {
+      route('delete', '/apps/delete', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('id');
         call++;
-        if (call === 1) return HttpResponse.json({ orphaned_links: ['s3://bucket/a.bin'] });
+        if (call === 1) {
+          db.versions = db.versions.filter((v) => !ids.includes(v.ID as string));
+          return HttpResponse.json({ orphaned_links: ['s3://bucket/a.bin'] });
+        }
+        rejected = ids;
         return HttpResponse.json({ error: 'permission denied', forbidden: ['1.0.11'] }, { status: 403 });
       }),
     );
@@ -333,6 +350,10 @@ describe('bulk delete', () => {
     expect(screen.getByText('2 versions were left untouched.')).toBeInTheDocument();
     expect(screen.getByText('s3://bucket/a.bin')).toBeInTheDocument();
     expect(screen.getByText('2 selected')).toBeInTheDocument();
+
+    expect(rejected).toHaveLength(2);
+    await waitFor(() => expect(screen.queryByTitle('Version 1.0.1')).toBeNull());
+    for (const id of rejected) expect(screen.getByTitle(`Version 1.0.${id}`)).toBeInTheDocument();
   });
 
   it('keeps the dialog open to list orphaned artifacts after a clean delete', async () => {
