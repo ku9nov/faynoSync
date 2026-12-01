@@ -24,19 +24,24 @@ export const CreatePlatformModal: React.FC<CreatePlatformModalProps> = ({ onClos
   const { createPlatform } = usePlatformQuery();
   const [name, setName] = useState('');
   const [error, setError] = useState<{ error: string; details?: string } | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [updaters, setUpdaters] = useState<Updater[]>([
     { type: 'manual', default: true }
   ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (name.trim() && updaters.length > 0) {
+    // One request at a time: a late failure from an earlier submit must not overwrite the current error.
+    if (!isSubmitting && name.trim() && updaters.length > 0) {
+      setIsSubmitting(true);
       setError(null);
       try {
         await createPlatform(name.trim(), updaters);
         onClose();
       } catch (err) {
         setError({ error: apiErrorMessage(err, 'Failed to create platform') });
+      } finally {
+        setIsSubmitting(false);
       }
     }
   };
@@ -79,7 +84,7 @@ export const CreatePlatformModal: React.FC<CreatePlatformModalProps> = ({ onClos
             </button>
             <button
               type="submit"
-              disabled={!name.trim() || updaters.length === 0}
+              disabled={isSubmitting || !name.trim() || updaters.length === 0}
               className={BTN_PRIMARY}
             >
               Create

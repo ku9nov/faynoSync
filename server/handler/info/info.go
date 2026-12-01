@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -119,6 +120,15 @@ func collectProbes(ctx context.Context, probes map[string]func(context.Context) 
 		case r := <-results:
 			checks[r.name] = r.result
 		case <-ctx.Done():
+			// Both cases can be ready at once; take what already finished before failing the rest.
+			for drained := false; !drained; {
+				select {
+				case r := <-results:
+					checks[r.name] = r.result
+				default:
+					drained = true
+				}
+			}
 			for name := range probes {
 				if _, ok := checks[name]; !ok {
 					logrus.Errorf("Health check: %s did not finish within %s", name, healthCheckTimeout)
@@ -179,7 +189,17 @@ func checkStorage(ctx context.Context, env *viper.Viper) string {
 }
 
 // Multipart uploads and feed downloads spool to the temp dir.
+// Statfs cannot be cancelled: while one call is stuck, later runs report failure instead of
+// piling up another blocked goroutine every cache refresh.
+var diskProbeInFlight atomic.Bool
+
 func checkDisk() string {
+	if !diskProbeInFlight.CompareAndSwap(false, true) {
+		logrus.Errorf("Health check: previous disk probe has not returned yet")
+		return checkFail
+	}
+	defer diskProbeInFlight.Store(false)
+
 	dir := os.TempDir()
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(dir, &st); err != nil {

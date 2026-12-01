@@ -37,6 +37,28 @@ if (!window.matchMedia) {
 window.scrollTo = vi.fn() as unknown as typeof window.scrollTo;
 Element.prototype.scrollIntoView = vi.fn();
 
+// Components reset "copied" state with bare setTimeout; one still pending when a file ends fires
+// after jsdom is torn down ("window is not defined") and fails the run.
+const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
+const realSetTimeout = globalThis.setTimeout;
+const realClearTimeout = globalThis.clearTimeout;
+globalThis.setTimeout = ((handler: (...args: unknown[]) => void, timeout?: number, ...args: unknown[]) => {
+  const id = realSetTimeout(
+    (...cbArgs: unknown[]) => {
+      pendingTimers.delete(id);
+      handler(...cbArgs);
+    },
+    timeout,
+    ...args,
+  );
+  pendingTimers.add(id);
+  return id;
+}) as typeof setTimeout;
+globalThis.clearTimeout = ((id: ReturnType<typeof setTimeout> | undefined) => {
+  if (id !== undefined) pendingTimers.delete(id);
+  realClearTimeout(id);
+}) as typeof clearTimeout;
+
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => {
   cleanup();
@@ -45,4 +67,8 @@ afterEach(() => {
   localStorage.clear();
   sessionStorage.clear();
 });
-afterAll(() => server.close());
+afterAll(() => {
+  pendingTimers.forEach((id) => realClearTimeout(id));
+  pendingTimers.clear();
+  server.close();
+});

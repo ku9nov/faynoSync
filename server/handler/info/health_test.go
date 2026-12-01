@@ -82,3 +82,11 @@ func TestHealthStalledProbeDoesNotBlockPastDeadline(t *testing.T) {
 	assert.Equal(t, checkFail, checks["disk"].Status)
 	assert.Equal(t, checkOK, checks["redis"].Status)
 }
+
+func TestHealthDiskProbeNotStackedWhileInFlight(t *testing.T) {
+	require.True(t, diskProbeInFlight.CompareAndSwap(false, true))
+	defer diskProbeInFlight.Store(false)
+
+	assert.Equal(t, checkFail, checkDisk())
+	assert.True(t, diskProbeInFlight.Load())
+}

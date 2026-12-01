@@ -30,6 +30,7 @@ export const EditPlatformModal: React.FC<EditPlatformModalProps> = ({
   const { updatePlatform } = usePlatformQuery();
   const [name, setName] = useState(platform.PlatformName);
   const [error, setError] = useState<{ error: string; details?: string } | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [updaters, setUpdaters] = useState<Updater[]>(() => {
     const platformUpdaters = platform.Updaters || [];
     // Ensure manual is always included
@@ -41,13 +42,17 @@ export const EditPlatformModal: React.FC<EditPlatformModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (name.trim() && updaters.length > 0) {
+    // One request at a time: a late failure from an earlier submit must not overwrite the current error.
+    if (!isSubmitting && name.trim() && updaters.length > 0) {
+      setIsSubmitting(true);
       setError(null);
       try {
         await updatePlatform(platformId, name.trim(), updaters);
         onClose();
       } catch (err) {
         setError({ error: apiErrorMessage(err, 'Failed to update platform') });
+      } finally {
+        setIsSubmitting(false);
       }
     }
   };
@@ -90,7 +95,7 @@ export const EditPlatformModal: React.FC<EditPlatformModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={!name.trim() || updaters.length === 0}
+              disabled={isSubmitting || !name.trim() || updaters.length === 0}
               className={BTN_PRIMARY}
             >
               Save

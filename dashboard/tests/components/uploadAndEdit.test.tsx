@@ -167,10 +167,13 @@ describe('EditVersionModal', () => {
     route('post', '/apps/update', () => HttpResponse.json({ updatedResult: { Updated: true } }));
 
   it('blocks a second save while the first one is finishing', async () => {
-    let release: () => void = () => {};
+    // Created up front: the handler runs only after route() reads the body, so a resolver
+    // assigned inside it may not exist yet when the test releases the request.
+    let release!: () => void;
+    const released = new Promise<void>((r) => { release = r; });
     server.use(
       route('post', '/apps/update', async () => {
-        await new Promise<void>((r) => { release = r; });
+        await released;
         return HttpResponse.json({ updatedResult: { Updated: true } });
       }),
     );
