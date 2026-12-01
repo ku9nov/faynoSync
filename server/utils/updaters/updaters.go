@@ -93,6 +93,9 @@ func BuildResponse(response gin.H, found bool, possibleRollback bool, latestVers
 				tauriResponse["notes"] = value
 			case key == "signature":
 				tauriResponse["signature"] = value
+			// Not part of Tauri's schema; the updater ignores unknown fields, clients read it from the raw JSON.
+			case key == "critical":
+				tauriResponse["critical"] = value
 			}
 		}
 		url, ok := tauriUpdateURL(response)
