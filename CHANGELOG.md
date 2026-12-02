@@ -2,6 +2,10 @@
 
 ## v2.10.2
 
+### Changes
+
+- Tauri updater responses include `critical`. Tauri itself ignores the field; clients can read it from the raw JSON.
+
 ### Security
 
 - Updated `go-tuf` to 2.6.0 (GHSA-p9vg-j8w2-32cq, GHSA-x8f5-9qx3-7q7m, GHSA-h95j-g597-frvp): stricter metadata validation on load, such as rejecting a root without all top-level roles or a delegated role named after a top-level role.
