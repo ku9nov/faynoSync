@@ -183,11 +183,16 @@ func TestBootstrapOnlineRoles_TimestampKeyMissingInRoot(t *testing.T) {
 			"root": {
 				Signed: models.Signed{
 					Type:               "root",
+					SpecVersion:        "1.0.31",
 					Version:            1,
 					Expires:            time.Now().Add(365 * 24 * time.Hour).UTC().Format(time.RFC3339),
 					ConsistentSnapshot: true,
-					Roles:              map[string]models.Role{}, // no timestamp
-					Keys:               map[string]models.Key{},
+					Roles: map[string]models.Role{ // no timestamp
+						"root":     {KeyIDs: []string{"rid"}, Threshold: 1},
+						"targets":  {KeyIDs: []string{"tid"}, Threshold: 1},
+						"snapshot": {KeyIDs: []string{"sid"}, Threshold: 1},
+					},
+					Keys: map[string]models.Key{},
 				},
 			},
 		},
@@ -197,7 +202,9 @@ func TestBootstrapOnlineRoles_TimestampKeyMissingInRoot(t *testing.T) {
 
 	require.Error(t, err)
 	// VerifyDelegate runs before role key lookup; root with no online roles may fail verification or we fail on role key lookup.
-	assert.True(t, strings.Contains(err.Error(), "failed to verify root metadata") ||
+	// go-tuf >= 2.5 rejects a root without all top-level roles at parse time, before our own checks.
+	assert.True(t, strings.Contains(err.Error(), `missing required top-level role "timestamp"`) ||
+		strings.Contains(err.Error(), "failed to verify root metadata") ||
 		strings.Contains(err.Error(), "failed to find targets role keys in root metadata") ||
 		strings.Contains(err.Error(), "failed to find snapshot role keys in root metadata") ||
 		strings.Contains(err.Error(), "failed to find timestamp role keys in root metadata"),

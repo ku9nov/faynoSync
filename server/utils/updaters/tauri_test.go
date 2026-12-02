@@ -85,6 +85,24 @@ func TestBuildResponseTauriDeterministic(t *testing.T) {
 	}
 }
 
+func TestBuildResponseTauriCritical(t *testing.T) {
+	base := map[string]interface{}{"update_available": true, "update_url_app.tar.gz": "bundle", "signature": "c2ln"}
+	got, _ := BuildResponse(base, true, false, "1.0.1", "tauri")
+	if _, ok := got["critical"]; ok {
+		t.Fatalf("BuildResponse tauri without critical = %v, want no critical field", got)
+	}
+	for _, critical := range []bool{true, false} {
+		response := map[string]interface{}{"critical": critical}
+		for k, v := range base {
+			response[k] = v
+		}
+		got, status := BuildResponse(response, true, false, "1.0.1", "tauri")
+		if status != 200 || got["critical"] != critical {
+			t.Fatalf("BuildResponse tauri critical=%t = %v (%d)", critical, got, status)
+		}
+	}
+}
+
 func TestBuildResponseTauriNoPayload(t *testing.T) {
 	for _, response := range []map[string]interface{}{
 		{"update_available": true, "update_url_sig": "sigfile", "signature": "c2ln", "changelog": "notes"},

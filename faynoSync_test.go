@@ -2742,6 +2742,7 @@ func TestCheckVersionWithUpdaters(t *testing.T) {
 			ExpectedJSON: map[string]interface{}{
 				"signature": "dW50cnVzdGVkU2lnbmF0dXJlVGhhdExvb2tzTGlrZUFsb25nU3RyaW5n==",
 				"version":   "0.0.2.137",
+				"critical":  false,
 				"url":       fmt.Sprintf("%s/%s", s3Endpoint, "updaters-admin/nightly/macosTauri/universalArch/updaters-0.0.2.137.zip"),
 			},
 			ExpectedCode: http.StatusOK,

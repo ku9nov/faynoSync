@@ -55,7 +55,8 @@ describe('router', () => {
   ])('serves %s behind the login', async (path, heading) => {
     localStorage.setItem('token', 'test-token');
     await renderApp(path);
-    expect((await screen.findAllByRole('heading', { name: heading })).length).toBeGreaterThan(0);
+    // Pages are lazy routes: the first import is transformed on demand and can take >3s under a full parallel run.
+    expect((await screen.findAllByRole('heading', { name: heading }, { timeout: 10000 })).length).toBeGreaterThan(0);
     expect(window.location.pathname).toBe(`/dashboard${path}`);
   });
 

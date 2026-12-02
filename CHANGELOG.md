@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.10.2
+
+### Changes
+
+- Tauri updater responses include `critical`. Tauri itself ignores the field; clients can read it from the raw JSON.
+
+### Security
+
+- Updated `go-tuf` to 2.6.0 (GHSA-p9vg-j8w2-32cq, GHSA-x8f5-9qx3-7q7m, GHSA-h95j-g597-frvp): stricter metadata validation on load, such as rejecting a root without all top-level roles or a delegated role named after a top-level role.
+- Updated `golang.org/x/crypto` to 0.59.0, `aws-sdk-go-v2`, `cloud.google.com/go/storage` and other Go and dashboard dependencies to their latest minor and patch versions; the local Docker Compose stack uses Garage 2.6.0.
+- Dashboard tests run on Vitest 4 (fixes `vitest`, `@vitest/mocker` and `tinypool` advisories); `cross-spawn` updated to 7.1.2. Both are dev-only and not part of the built dashboard.
+
 ## v2.10.1
 
 ### Changes
