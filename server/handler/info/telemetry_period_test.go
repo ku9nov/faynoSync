@@ -60,22 +60,23 @@ func runTelemetry(t *testing.T, mr *miniredis.Miniredis, days []string) Telemetr
 	return runTelemetryFiltered(t, mr, days, nil, nil)
 }
 
-// Runs the script and the merge the way GetTelemetry does for "all apps".
+// Runs the aggregation and the merge the way GetTelemetry does for "all apps".
 func runTelemetryFiltered(t *testing.T, mr *miniredis.Miniredis, days, channels, platforms []string) TelemetryResponse {
 	t.Helper()
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
-	enc := func(v interface{}) string {
-		b, err := json.Marshal(v)
-		require.NoError(t, err)
-		return string(b)
-	}
-	raw, err := telemetryScript.Run(context.Background(), rdb, nil,
-		"o", enc(days), "*", enc(cleanEmptyStrings(channels)), enc(cleanEmptyStrings(platforms)), enc(cleanEmptyStrings(nil)), "false",
-	).Result()
+	ctx := context.Background()
+	keys, err := scanTelemetryKeys(ctx, rdb, "o")
+	require.NoError(t, err)
+	raw, err := aggregateTelemetry(ctx, rdb, keys, telemetryQuery{
+		admin:     "o",
+		dates:     days,
+		channels:  cleanEmptyStrings(channels),
+		platforms: cleanEmptyStrings(platforms),
+	}, "*")
 	require.NoError(t, err)
 	var parsed map[string]interface{}
-	require.NoError(t, json.Unmarshal([]byte(raw.(string)), &parsed))
+	require.NoError(t, json.Unmarshal([]byte(raw), &parsed))
 	var resp TelemetryResponse
 	mergeResults(&resp, parsed)
 	return resp

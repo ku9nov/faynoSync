@@ -1,11 +1,9 @@
 package info
 
 import (
-	_ "embed"
 	"encoding/json"
 	"faynoSync/server/utils"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -14,9 +12,6 @@ import (
 	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/mongo"
 )
-
-//go:embed telemetry.lua
-var telemetryScriptContent string
 
 type VersionUsage struct {
 	Version     string `json:"version"`
@@ -70,12 +65,6 @@ type TelemetryResponse struct {
 	Architectures []ArchitectureUsage `json:"architectures"`
 	Channels      []ChannelUsage      `json:"channels"`
 	DailyStats    []DailyStats        `json:"daily_stats"`
-}
-
-var telemetryScript *redis.Script
-
-func init() {
-	telemetryScript = redis.NewScript(telemetryScriptContent)
 }
 
 // GetTelemetry handles requests for analytics data
@@ -154,14 +143,25 @@ func GetTelemetry(c *gin.Context, rdb *redis.Client, db *mongo.Database) {
 
 	ctx := c.Request.Context()
 
-	filterChannelsJSON, _ := json.Marshal(filterChannels)
-	filterPlatformsJSON, _ := json.Marshal(filterPlatforms)
-	filterArchitecturesJSON, _ := json.Marshal(filterArchitectures)
 	dateRangeJSON, _ := json.Marshal(dateRange)
 
-	logrus.Debugf("Sending date range to Lua script: %s", string(dateRangeJSON))
+	logrus.Debugf("Sending date range to telemetry aggregation: %s", string(dateRangeJSON))
 
-	debugMode := logrus.GetLevel() == logrus.DebugLevel
+	query := telemetryQuery{
+		admin:         admin,
+		dates:         dateRange,
+		channels:      filterChannels,
+		platforms:     filterPlatforms,
+		architectures: filterArchitectures,
+		debug:         logrus.GetLevel() == logrus.DebugLevel,
+	}
+
+	keys, err := scanTelemetryKeys(ctx, rdb, admin)
+	if err != nil {
+		logrus.Errorf("Error scanning telemetry keys: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch telemetry data"})
+		return
+	}
 
 	var response TelemetryResponse
 	response.Date = dateRange[0]
@@ -173,24 +173,15 @@ func GetTelemetry(c *gin.Context, rdb *redis.Client, db *mongo.Database) {
 		// Process each app individually
 		for _, app := range filterApps {
 			logrus.Debugf("Processing app: %s", app)
-			result, err := telemetryScript.Run(ctx, rdb, nil,
-				admin,
-				string(dateRangeJSON),
-				app,
-				string(filterChannelsJSON),
-				string(filterPlatformsJSON),
-				string(filterArchitecturesJSON),
-				strconv.FormatBool(debugMode),
-			).Result()
-
+			result, err := aggregateTelemetry(ctx, rdb, keys, query, app)
 			if err != nil {
-				logrus.Errorf("Error executing Lua script for app %s: %v", app, err)
+				logrus.Errorf("Error aggregating telemetry for app %s: %v", app, err)
 				continue
 			}
 
 			var appResult map[string]interface{}
-			if err := json.Unmarshal([]byte(result.(string)), &appResult); err != nil {
-				logrus.Errorf("Error parsing Lua script result for app %s: %v", app, err)
+			if err := json.Unmarshal([]byte(result), &appResult); err != nil {
+				logrus.Errorf("Error parsing telemetry result for app %s: %v", app, err)
 				continue
 			}
 
@@ -200,25 +191,16 @@ func GetTelemetry(c *gin.Context, rdb *redis.Client, db *mongo.Database) {
 		}
 	} else {
 		// Process all apps at once
-		result, err := telemetryScript.Run(ctx, rdb, nil,
-			admin,
-			string(dateRangeJSON),
-			"*",
-			string(filterChannelsJSON),
-			string(filterPlatformsJSON),
-			string(filterArchitecturesJSON),
-			strconv.FormatBool(debugMode),
-		).Result()
-
+		result, err := aggregateTelemetry(ctx, rdb, keys, query, "*")
 		if err != nil {
-			logrus.Errorf("Error executing Lua script: %v", err)
+			logrus.Errorf("Error aggregating telemetry: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch telemetry data"})
 			return
 		}
 
 		var resultMap map[string]interface{}
-		if err := json.Unmarshal([]byte(result.(string)), &resultMap); err != nil {
-			logrus.Errorf("Error parsing Lua script result: %v", err)
+		if err := json.Unmarshal([]byte(result), &resultMap); err != nil {
+			logrus.Errorf("Error parsing telemetry result: %v", err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to parse telemetry data"})
 			return
 		}
