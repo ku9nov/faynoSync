@@ -4,6 +4,7 @@ import { useAppsQuery } from '@/hooks/use-query/useAppsQuery';
 import { useToast } from '@/hooks/useToast';
 import { AllowedItemsModal } from '@/components/settings/AllowedItemsModal';
 import { Dropdown } from '@/components/common/Dropdown';
+import { FIELD_INPUT } from '@/components/common/ui';
 
 type ExpirationValue = '1d' | '7d' | '30d' | '90d' | 'never';
 
@@ -251,13 +252,14 @@ export const TokenSettings: React.FC = () => {
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="md:col-span-2">
-            <label className="block text-sm text-theme-primary mb-2">Token name</label>
+            <label htmlFor="token-name" className="block text-sm text-theme-primary mb-2">Token name</label>
             <input
+              id="token-name"
               type="text"
               value={name}
               onChange={(event) => setName(event.target.value)}
               placeholder="GitHub Actions - MyApp"
-              className="w-full rounded-lg border border-theme-modal bg-theme-input text-theme-primary px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className={FIELD_INPUT}
             />
           </div>
 

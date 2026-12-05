@@ -266,7 +266,7 @@ export const ReportsPage = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
               <FilterSelect
                 label="Application"
                 value={filters.app ?? ''}
@@ -343,6 +343,7 @@ export const ReportsPage = () => {
                   placeholderText="Start date"
                   isClearable
                   className={FIELD_INPUT}
+                  wrapperClassName="w-full"
                   calendarClassName="react-datepicker"
                   popperClassName="z-[90]"
                 />
@@ -359,6 +360,7 @@ export const ReportsPage = () => {
                   placeholderText="End date"
                   isClearable
                   className={FIELD_INPUT}
+                  wrapperClassName="w-full"
                   calendarClassName="react-datepicker"
                   popperClassName="z-[90]"
                 />

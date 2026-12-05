@@ -26,14 +26,24 @@ export const ArchitectureCard: React.FC<ArchitectureCardProps> = ({
     >
       <div className="flex items-center min-w-0 w-full">
         <h2
-          className="sharedCardTitle text-xl font-semibold truncate max-w-[200px] overflow-hidden"
+          className="sharedCardTitle text-xl font-semibold truncate"
           title={archName}
         >
-          {archName}
+          <button type="button" className="max-w-full truncate rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300">
+            {archName}
+          </button>
         </h2>
         <button
+          type="button"
+          className="p-2 text-theme-primary opacity-70 hover:opacity-100 transition-opacity duration-200 ml-auto"
+          title="Edit architecture"
+        >
+          <i className="fas fa-edit"></i>
+        </button>
+        <button
+          type="button"
           onClick={handleDeleteClick}
-          className="p-2 text-theme-danger hover:text-theme-primary-hover transition-colors duration-200 ml-auto"
+          className="p-2 text-theme-danger hover:text-theme-primary-hover transition-colors duration-200"
           title="Delete architecture"
         >
           <i className="fas fa-trash"></i>

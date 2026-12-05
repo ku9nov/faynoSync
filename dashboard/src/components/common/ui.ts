@@ -13,6 +13,9 @@ export const MODAL_OVERLAY =
 export const MODAL_SURFACE = 'bg-theme-modal-gradient rounded-lg p-8';
 export const MODAL_HEADER = 'flex items-center justify-between gap-4 mb-4';
 export const MODAL_TITLE = 'text-2xl font-bold text-theme-primary';
+// For modals taller than the viewport: the surface scrolls, the actions stay in view. Pairs with a p-8 surface.
+export const MODAL_FOOTER_STICKY =
+  'sticky -bottom-8 z-10 -mx-8 -mb-8 flex justify-end gap-2 border-t border-white/10 bg-[var(--modal-gradient-end)] px-8 py-4';
 export const MODAL_CLOSE =
   'rounded-md p-1 text-white/70 transition-colors hover:bg-white/10 hover:text-theme-primary';
 

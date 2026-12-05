@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { TufHistoryEntry } from '@/components/settings/tuf/types';
+import { useBackdropClose } from '@/hooks/useBackdropClose';
 
 interface HistoryProps {
   selectedApp: string | null;
@@ -17,6 +18,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
   const [showHistory, setShowHistory] = useState(false);
   const [selectedResultEntry, setSelectedResultEntry] = useState<TufHistoryEntry | null>(null);
   const autoCheckedTaskIdsRef = React.useRef<Set<string>>(new Set());
+  const resultBackdropProps = useBackdropClose(() => setSelectedResultEntry(null), selectedResultEntry !== null);
 
   // Auto-open history when app is selected
   React.useEffect(() => {
@@ -83,12 +85,9 @@ export const HistoryTable: React.FC<HistoryProps> = ({
     return (
       <div
         className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
-        onClick={() => setSelectedResultEntry(null)}
+        {...resultBackdropProps}
       >
-        <div
-          className="bg-theme-card border border-theme-card-hover rounded-lg w-full max-w-3xl max-h-[85vh] overflow-hidden"
-          onClick={(event) => event.stopPropagation()}
-        >
+        <div className="bg-theme-card border border-theme-card-hover rounded-lg w-full max-w-3xl max-h-[85vh] overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-theme-card-hover">
             <div>
               <h3 className="text-theme-primary font-bold">Task Result</h3>

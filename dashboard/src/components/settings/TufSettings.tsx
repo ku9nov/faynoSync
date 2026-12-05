@@ -682,18 +682,18 @@ export const TufSettings: React.FC = () => {
               expiry date.
             </p>
           </div>
-          <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900 dark:border-blue-400/30 dark:bg-blue-500/10 dark:text-blue-100">
+          <div className="mb-4 rounded-lg border border-white/15 bg-violet-950/40 p-4 text-sm text-white/85">
             <p className="font-semibold">About key rotation workflow</p>
             <p className="mt-2">
               The keys and the signing stay on your machine; this dashboard only submits what you paste into it.
-              The <code className="rounded bg-blue-500/10 px-1">tuf-kms</code> command line tool does the crypto against its own
+              The <code className="rounded bg-white/10 px-1">tuf-kms</code> command line tool does the crypto against its own
               keystore, and every rotation below follows the same shape: run one command, then paste the files it writes.
             </p>
             <p className="mt-2">
-              Each run replaces the contents of <code className="rounded bg-blue-500/10 px-1">out/</code>, so there is nothing to
+              Each run replaces the contents of <code className="rounded bg-white/10 px-1">out/</code>, so there is nothing to
               clean up by hand — but for the same reason, finish one rotation before starting another, or the files you have not
               submitted yet are gone. A rotation is finished when the dashboard reports it and
-              <code className="rounded bg-blue-500/10 px-1 ml-1">tuf-kms fetch</code> has promoted the new keys.
+              <code className="rounded bg-white/10 px-1 ml-1">tuf-kms fetch</code> has promoted the new keys.
             </p>
             <p className="mt-2">
               If you are an experienced TUF user, you do not have to use tuf-kms for key rotation.

@@ -510,26 +510,30 @@ export const StatisticsPage = () => {
               <div className="flex flex-col sm:flex-row flex-wrap items-stretch w-full sm:w-auto space-y-2 sm:space-y-0 sm:space-x-4">
                 <button
                   onClick={() => handleTimeRangeChange('today')}
-                  className={`header-additional-btn px-2 sm:px-4 py-2 text-sm sm:text-base ${filters.range === 'today' && !filters.date ? 'header-action-btn' : ''}`}
+                  aria-pressed={filters.range === 'today' && !filters.date}
+                  className="header-additional-btn px-2 sm:px-4 py-2 text-sm sm:text-base"
                 >
                   Today
                 </button>
                 <button
                   onClick={() => handleTimeRangeChange('week')}
-                  className={`header-additional-btn px-2 sm:px-4 py-2 text-sm sm:text-base ${filters.range === 'week' ? 'header-action-btn' : ''}`}
+                  aria-pressed={filters.range === 'week'}
+                  className="header-additional-btn px-2 sm:px-4 py-2 text-sm sm:text-base"
                 >
                   Last Week
                 </button>
                 <button
                   onClick={() => handleTimeRangeChange('month')}
-                  className={`header-additional-btn px-2 sm:px-4 py-2 text-sm sm:text-base ${filters.range === 'month' ? 'header-action-btn' : ''}`}
+                  aria-pressed={filters.range === 'month'}
+                  className="header-additional-btn px-2 sm:px-4 py-2 text-sm sm:text-base"
                 >
                   Last Month
                 </button>
                 <div className="date-picker-container relative w-full sm:w-auto">
                   <button
                     onClick={() => handleTimeRangeChange('custom')}
-                    className={`header-additional-btn w-full sm:w-auto px-2 sm:px-4 py-2 text-sm sm:text-base ${filters.date ? 'header-action-btn' : ''}`}
+                    aria-pressed={Boolean(filters.date)}
+                    className="header-additional-btn w-full sm:w-auto px-2 sm:px-4 py-2 text-sm sm:text-base"
                   >
                     {filters.date ? new Date(filters.date).toLocaleDateString() : 'Custom Date'}
                   </button>

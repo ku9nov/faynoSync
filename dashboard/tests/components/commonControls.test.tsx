@@ -9,6 +9,8 @@ import { route, useFakeApi } from '../fakeApi';
 import { Dropdown } from '@/components/common/Dropdown';
 import { ActionIcons } from '@/components/ActionIcons';
 import { DownloadArtifactsModal } from '@/components/modals/DownloadArtifactsModal';
+import { BaseModal } from '@/components/common/BaseModal';
+import { useBackdropClose } from '@/hooks/useBackdropClose';
 import type { Artifact } from '@/hooks/use-query/useAppsQuery';
 
 const options = [
@@ -313,5 +315,66 @@ describe('DownloadArtifactsModal', () => {
     const header = screen.getByRole('heading', { name: 'Download artifact' }).parentElement as HTMLElement;
     await user.click(within(header).getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('modal Escape', () => {
+  const Guarded = ({ enabled, onClose }: { enabled: boolean; onClose: () => void }) => (
+    <div {...useBackdropClose(onClose, enabled)}>guarded</div>
+  );
+
+  it('closes the dialog on Escape', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<BaseModal title="One" onClose={onClose}>body</BaseModal>);
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes only the most recently opened of nested dialogs', async () => {
+    const user = userEvent.setup();
+    const outer = vi.fn();
+    const Nested = () => {
+      const [innerOpen, setInnerOpen] = useState(false);
+      return (
+        <BaseModal title="Outer" onClose={outer}>
+          <button type="button" onClick={() => setInnerOpen(true)}>open inner</button>
+          {innerOpen && <BaseModal title="Inner" onClose={() => setInnerOpen(false)}>body</BaseModal>}
+        </BaseModal>
+      );
+    };
+    render(<Nested />);
+    await user.click(screen.getByRole('button', { name: 'open inner' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('heading', { name: 'Inner' })).toBeNull();
+    expect(outer).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(outer).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores Escape while disabled', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<Guarded enabled={false} onClose={onClose} />);
+    await user.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('lets an open dropdown take Escape first', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(
+      <BaseModal title="One" onClose={onClose}>
+        <Single />
+      </BaseModal>,
+    );
+    await user.click(screen.getByRole('combobox', { name: 'Pick' }));
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -74,8 +74,11 @@ describe('statistics page', () => {
     await screen.findByText('Total Requests');
     const today = new Date().toISOString().split('T')[0];
     expect(lastCall('GET', '/telemetry').query.get('date')).toBe(today);
+    expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
     await user.click(screen.getByRole('button', { name: 'Last Week' }));
     await waitFor(() => expect(lastCall('GET', '/telemetry').query.get('range')).toBe('week'));
+    expect(screen.getByRole('button', { name: 'Last Week' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'false');
     await user.click(screen.getByRole('button', { name: 'Last Month' }));
     await waitFor(() => expect(lastCall('GET', '/telemetry').query.get('range')).toBe('month'));
   });
