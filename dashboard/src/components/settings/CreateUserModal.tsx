@@ -321,7 +321,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             </div>
             
             <div>
-              <h3 className='text-lg font-bold mb-3 text-theme-primary'>Default Permissions</h3>
+              <h3 className='text-lg font-bold mb-3 text-theme-primary'>Default permissions</h3>
               
               <div className='mb-4'>
                 <h4 className={`${SECTION_LABEL} mb-2`}>Apps</h4>

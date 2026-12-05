@@ -6,6 +6,7 @@ import { getStatusColor, getStatusIcon } from '@/components/settings/tuf/utils';
 import { generateTufKmsCommands } from '@/components/settings/tuf/generateTufKmsCommands';
 import { Dropdown } from '@/components/common/Dropdown';
 import { FIELD_INPUT, FIELD_LABEL } from '@/components/common/ui';
+import { BTN_GHOST, BTN_PRIMARY } from '@/components/common/ui';
 
 interface GenerateKeysOfflineProps {
   selectedApp: string;
@@ -113,14 +114,16 @@ export const GenerateKeysOffline: React.FC<GenerateKeysOfflineProps> = ({
   }
 
   return (
-    <div className="bg-theme-card p-6 rounded-lg border-2 border-blue-500">
+    <div className="bg-theme-card p-6 rounded-lg border-2 border-blue-400/60">
       <button
+        type="button"
         onClick={() => setShowStep1(!showStep1)}
-        className="flex items-center justify-between w-full text-theme-primary hover:text-theme-button-primary mb-4"
+        aria-expanded={showStep1}
+        className={`flex items-center justify-between w-full text-left text-theme-primary ${showStep1 ? 'mb-4' : ''}`}
       >
         <div className="flex items-center gap-3">
           <h2 className="text-lg font-bold">
-            Step 1: Generate TUF Root Keys (Offline Mode)
+            Step 1: Generate TUF root keys (offline mode)
           </h2>
           <div className={`flex items-center ${getStatusColor(step1Status)}`}>
             <i className={`fas ${getStatusIcon(step1Status)} mr-2`}></i>
@@ -133,38 +136,38 @@ export const GenerateKeysOffline: React.FC<GenerateKeysOfflineProps> = ({
       {showStep1 && (
         <>
           {/* Instructions */}
-          <div className="mb-6 p-4 bg-blue-500 bg-opacity-10 border border-blue-500 rounded-lg">
+          <div className="mb-6 p-4 border border-blue-400/45 bg-violet-950/40 rounded-lg">
             <div className="flex items-start">
-              <i className="fas fa-info-circle text-blue-500 mr-3 mt-0.5 text-xl"></i>
+              <i className="fas fa-info-circle text-blue-300 mr-3 mt-0.5 text-xl"></i>
               <div className="flex-1">
-                <h3 className="text-blue-500 font-semibold mb-2">Offline Key Generation</h3>
+                <h3 className="text-blue-300 font-semibold mb-2">Offline key generation</h3>
                 <p className="text-theme-primary text-sm leading-relaxed mb-2">
                   This is the recommended approach for generating TUF root keys. Configure the parameters below,
-                  then generate the <code className="bg-theme-input px-1 rounded">tuf-kms</code> commands to run
+                  then generate the <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms</code> commands to run
                   offline on a secure machine.
                 </p>
                 <p className="text-theme-primary text-sm leading-relaxed mb-2">
                   <strong>Prerequisites:</strong>
                 </p>
                 <ul className="text-theme-primary text-sm leading-relaxed list-disc list-inside ml-2 space-y-1 mb-3">
-                  <li>The <code className="bg-theme-input px-1 rounded">tuf-kms</code> binary on a secure offline machine.</li>
+                  <li>The <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms</code> binary on a secure offline machine.</li>
                 </ul>
                 <p className="text-theme-primary text-sm leading-relaxed mb-2">
                   <strong>Instructions:</strong>
                 </p>
                 <ol className="text-theme-primary text-sm leading-relaxed list-decimal list-inside ml-2 space-y-1 mb-3">
                   <li>Configure all parameters below</li>
-                  <li>Click "Generate Commands"</li>
-                  <li>Install <code className="bg-theme-input px-1 rounded">tuf-kms</code> on the offline machine (once), or download a binary from the releases page:</li>
+                  <li>Click "Generate commands"</li>
+                  <li>Install <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms</code> on the offline machine (once), or download a binary from the releases page:</li>
                 </ol>
-                <div className="bg-theme-input rounded-lg p-3 mb-3 font-mono text-xs text-theme-primary overflow-x-auto">
+                <div className="rounded-lg border border-white/15 bg-violet-950/50 p-3 mb-3 font-mono text-xs text-theme-primary overflow-x-auto">
                   <div className="whitespace-pre">go install github.com/ku9nov/tuf-kms@latest</div>
                 </div>
                 <ol className="text-theme-primary text-sm leading-relaxed list-decimal list-inside ml-2 space-y-1" start={4}>
-                  <li>Run the generated commands in an empty working directory. <code className="bg-theme-input px-1 rounded">bootstrap generate</code> asks for a passphrase — it encrypts the root private keys. Store it as carefully as the keys themselves; rotation is impossible without it.</li>
-                  <li>Copy <code className="bg-theme-input px-1 rounded">out/online-keys/*</code> to <code className="bg-theme-input px-1 rounded">ONLINE_KEY_DIR/&lt;admin&gt;/&lt;app&gt;/</code> on the faynosync API server, where <code className="bg-theme-input px-1 rounded">ONLINE_KEY_DIR</code> is set in its environment variables and the directory names are the admin (owner) and this app. Keys outside that directory are not used for this app. It holds only the targets, snapshot, timestamp and delegated keys. The root private keys stay in <code className="bg-theme-input px-1 rounded">keys/root/</code>, encrypted, and must never reach the server.</li>
-                  <li>Use the generated <code className="bg-theme-input px-1 rounded">out/bootstrap-payload.json</code> to proceed with bootstrap</li>
-                  <li>Keep the working directory (<code className="bg-theme-input px-1 rounded">tuf-kms.yaml</code>, <code className="bg-theme-input px-1 rounded">keystore.json</code>, <code className="bg-theme-input px-1 rounded">keys/</code>, <code className="bg-theme-input px-1 rounded">trust/</code>) offline and backed up — every later rotation reads it.</li>
+                  <li>Run the generated commands in an empty working directory. <code className="rounded bg-white/10 px-1 text-theme-primary">bootstrap generate</code> asks for a passphrase — it encrypts the root private keys. Store it as carefully as the keys themselves; rotation is impossible without it.</li>
+                  <li>Copy <code className="rounded bg-white/10 px-1 text-theme-primary">out/online-keys/*</code> to <code className="rounded bg-white/10 px-1 text-theme-primary">ONLINE_KEY_DIR/&lt;admin&gt;/&lt;app&gt;/</code> on the faynosync API server, where <code className="rounded bg-white/10 px-1 text-theme-primary">ONLINE_KEY_DIR</code> is set in its environment variables and the directory names are the admin (owner) and this app. Keys outside that directory are not used for this app. It holds only the targets, snapshot, timestamp and delegated keys. The root private keys stay in <code className="rounded bg-white/10 px-1 text-theme-primary">keys/root/</code>, encrypted, and must never reach the server.</li>
+                  <li>Use the generated <code className="rounded bg-white/10 px-1 text-theme-primary">out/bootstrap-payload.json</code> to proceed with bootstrap</li>
+                  <li>Keep the working directory (<code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms.yaml</code>, <code className="rounded bg-white/10 px-1 text-theme-primary">keystore.json</code>, <code className="rounded bg-white/10 px-1 text-theme-primary">keys/</code>, <code className="rounded bg-white/10 px-1 text-theme-primary">trust/</code>) offline and backed up — every later rotation reads it.</li>
                 </ol>
               </div>
             </div>
@@ -172,7 +175,7 @@ export const GenerateKeysOffline: React.FC<GenerateKeysOfflineProps> = ({
 
           <div className="space-y-4">
             <div>
-              <label className={FIELD_LABEL}>App Name</label>
+              <label className={FIELD_LABEL}>App name</label>
               <input
                 type="text"
                 value={selectedApp}
@@ -182,7 +185,7 @@ export const GenerateKeysOffline: React.FC<GenerateKeysOfflineProps> = ({
             </div>
 
             <div>
-              <label className={FIELD_LABEL}>Key Type</label>
+              <label className={FIELD_LABEL}>Key type</label>
               <Dropdown
                 ariaLabel="Key type"
                 value={keyType}
@@ -192,7 +195,7 @@ export const GenerateKeysOffline: React.FC<GenerateKeysOfflineProps> = ({
             </div>
 
             <div>
-              <label className={FIELD_LABEL}>Role Name</label>
+              <label className={FIELD_LABEL}>Role name</label>
               <input
                 type="text"
                 value={roleName}
@@ -203,7 +206,7 @@ export const GenerateKeysOffline: React.FC<GenerateKeysOfflineProps> = ({
             </div>
 
             <div>
-              <label className={FIELD_LABEL}>Public Metadata URL (optional)</label>
+              <label className={FIELD_LABEL}>Public metadata URL (optional)</label>
               <input
                 type="text"
                 value={metadataUrl}
@@ -217,7 +220,7 @@ export const GenerateKeysOffline: React.FC<GenerateKeysOfflineProps> = ({
             </div>
 
             <div>
-              <label className={FIELD_LABEL}>Keys Threshold</label>
+              <label className={FIELD_LABEL}>Keys threshold</label>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm text-theme-primary mb-1">Root</label>
@@ -273,7 +276,7 @@ export const GenerateKeysOffline: React.FC<GenerateKeysOfflineProps> = ({
             </div>
 
             <div>
-              <label className={FIELD_LABEL}>Expiration Settings</label>
+              <label className={FIELD_LABEL}>Expiration settings</label>
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-sm text-theme-primary mb-1">Root (days)</label>
@@ -318,18 +321,18 @@ export const GenerateKeysOffline: React.FC<GenerateKeysOfflineProps> = ({
               <button
                 onClick={handleGenerateCommands}
                 disabled={!selectedApp || !roleName}
-                className="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className={BTN_PRIMARY}
               >
                 <i className="fas fa-terminal mr-2"></i>
-                Generate Commands
+                Generate commands
               </button>
               {generatedCommands && (
                 <button
                   onClick={handleCopyCommands}
-                  className="bg-theme-button-primary text-theme-primary px-4 py-2 rounded-lg hover:bg-theme-button-primary-hover transition-colors"
+                  className={BTN_GHOST}
                 >
                   <i className="fas fa-copy mr-2"></i>
-                  Copy Commands
+                  Copy commands
                 </button>
               )}
             </div>
@@ -341,20 +344,20 @@ export const GenerateKeysOffline: React.FC<GenerateKeysOfflineProps> = ({
                   className="text-theme-primary hover:text-theme-button-primary mb-2 flex items-center"
                 >
                   <i className={`fas fa-chevron-${showCommands ? 'up' : 'down'} mr-2`}></i>
-                  Generated Commands {showCommands ? '(click to hide)' : '(click to expand)'}
+                  Generated commands {showCommands ? '(click to hide)' : '(click to expand)'}
                 </button>
                 {showCommands && (
-                  <div className="bg-theme-input rounded-lg p-4 border border-theme">
+                  <div className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
                     <pre className="text-sm text-theme-primary overflow-x-auto whitespace-pre-wrap">
                       {generatedCommands}
                     </pre>
                     <div className="mt-2 flex gap-2">
                       <button
                         onClick={handleCopyCommands}
-                        className="bg-theme-button-primary text-theme-primary px-3 py-1 rounded text-sm hover:bg-theme-button-primary-hover"
+                        className="rounded-md border border-white/25 px-3 py-1 text-sm text-theme-primary transition-colors hover:bg-white/10"
                       >
                         <i className="fas fa-copy mr-1"></i>
-                        Copy Commands
+                        Copy commands
                       </button>
                     </div>
                   </div>

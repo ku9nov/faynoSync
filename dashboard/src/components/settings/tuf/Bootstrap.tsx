@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { StepStatus, TaskData } from '@/components/settings/tuf/types';
 import { getStatusColor, getStatusIcon, getTaskStateColor } from '@/components/settings/tuf/utils';
+import { BTN_PRIMARY } from '@/components/common/ui';
 
 interface BootstrapProps {
   selectedApp: string;
@@ -77,10 +78,10 @@ export const Bootstrap: React.FC<BootstrapProps> = ({
   }
 
   return (
-    <div className="bg-theme-card p-6 rounded-lg border border-theme-card-hover">
+    <div className="bg-theme-card p-6 rounded-lg border border-white/15">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-bold text-theme-primary">
-          Step 2: Start TUF Bootstrapping
+          Step 2: Start TUF bootstrapping
         </h2>
         <div className={`flex items-center ${getStatusColor(step2Status)}`}>
           <i className={`fas ${getStatusIcon(step2Status)} mr-2`}></i>
@@ -89,29 +90,29 @@ export const Bootstrap: React.FC<BootstrapProps> = ({
       </div>
 
       {/* Info about root keys location */}
-      <div className="mb-6 p-4 bg-blue-500 bg-opacity-10 border border-blue-500 rounded-lg">
+      <div className="mb-6 p-4 border border-blue-400/45 bg-violet-950/40 rounded-lg">
         <div className="flex items-start">
-          <i className="fas fa-info-circle text-blue-500 mr-3 mt-0.5 text-xl"></i>
+          <i className="fas fa-info-circle text-blue-300 mr-3 mt-0.5 text-xl"></i>
           <div className="flex-1">
-            <h3 className="text-blue-500 font-semibold mb-2">Before You Start</h3>
+            <h3 className="text-blue-300 font-semibold mb-2">Before you start</h3>
             <p className="text-theme-primary text-sm leading-relaxed mb-2">
               <strong>Checklist:</strong>
             </p>
             <ul className="text-theme-primary text-sm leading-relaxed list-disc list-inside ml-2 space-y-1 mb-3">
-              <li><code className="bg-theme-input px-1 rounded">out/online-keys/*</code> from Step 1 is already in <code className="bg-theme-input px-1 rounded">ONLINE_KEY_DIR/&lt;admin&gt;/&lt;app&gt;/</code> on the faynosync API server. The server signs targets, snapshot and timestamp itself and cannot finish bootstrapping without them.</li>
-              <li>Paste <code className="bg-theme-input px-1 rounded">out/bootstrap-payload.json</code> into the Custom Payload field below.</li>
+              <li><code className="rounded bg-white/10 px-1 text-theme-primary">out/online-keys/*</code> from Step 1 is already in <code className="rounded bg-white/10 px-1 text-theme-primary">ONLINE_KEY_DIR/&lt;admin&gt;/&lt;app&gt;/</code> on the faynosync API server. The server signs targets, snapshot and timestamp itself and cannot finish bootstrapping without them.</li>
+              <li>Paste <code className="rounded bg-white/10 px-1 text-theme-primary">out/bootstrap-payload.json</code> into the Custom payload field below.</li>
             </ul>
             <p className="text-theme-primary text-sm leading-relaxed mb-2">
-              <strong>Root keys:</strong> <code className="bg-theme-input px-1 rounded">tuf-kms</code> never writes root private keys to <code className="bg-theme-input px-1 rounded">out/online-keys/</code> — they stay encrypted in <code className="bg-theme-input px-1 rounded">keys/root/</code> on the offline machine. There is nothing to remove from <code className="bg-theme-input px-1 rounded">ONLINE_KEY_DIR</code> — and if it still holds root private keys from an earlier setup, delete them: bootstrapping does not use them.
+              <strong>Root keys:</strong> <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms</code> never writes root private keys to <code className="rounded bg-white/10 px-1 text-theme-primary">out/online-keys/</code> — they stay encrypted in <code className="rounded bg-white/10 px-1 text-theme-primary">keys/root/</code> on the offline machine. There is nothing to remove from <code className="rounded bg-white/10 px-1 text-theme-primary">ONLINE_KEY_DIR</code> — and if it still holds root private keys from an earlier setup, delete them: bootstrapping does not use them.
             </p>
             <p className="text-theme-primary text-sm leading-relaxed mb-2">
               Once the bootstrap task reports success, verify what the repository actually serves:
             </p>
-            <div className="bg-theme-input rounded-lg p-3 font-mono text-xs text-theme-primary overflow-x-auto">
+            <div className="rounded-lg border border-white/15 bg-violet-950/50 p-3 font-mono text-xs text-theme-primary overflow-x-auto">
               <div className="whitespace-pre">tuf-kms fetch</div>
             </div>
             <p className="text-theme-primary text-sm leading-relaxed mt-2">
-              This needs <code className="bg-theme-input px-1 rounded">metadata_url</code> in <code className="bg-theme-input px-1 rounded">tuf-kms.yaml</code> — the optional Public Metadata URL field in Step 1.
+              This needs <code className="rounded bg-white/10 px-1 text-theme-primary">metadata_url</code> in <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms.yaml</code> — the optional public metadata URL field in Step 1.
             </p>
           </div>
         </div>
@@ -119,7 +120,7 @@ export const Bootstrap: React.FC<BootstrapProps> = ({
 
       <div className="space-y-4">
         <div>
-          <label className="block text-theme-primary mb-2">Payload Source</label>
+          <label className="block text-theme-primary mb-2">Payload source</label>
           <div className="space-y-2">
             {/* <label className="flex items-center">
               <input
@@ -133,7 +134,7 @@ export const Bootstrap: React.FC<BootstrapProps> = ({
               />
               <span className="text-theme-primary">
                 Use generated payload (from Step 1)
-                {!generatedPayload && <span className="text-gray-500 ml-2">(Not available)</span>}
+                {!generatedPayload && <span className="text-white/60 ml-2">(Not available)</span>}
               </span>
             </label> */}
             <label className="flex items-center">
@@ -152,47 +153,47 @@ export const Bootstrap: React.FC<BootstrapProps> = ({
 
         {payloadSource === 'custom' && (
           <div>
-            <label className="block text-theme-primary mb-2">Custom Payload</label>
+            <label className="block text-theme-primary mb-2">Custom payload</label>
             <textarea
               value={customPayload}
               onChange={(e) => handleCustomPayloadChange(e.target.value)}
               placeholder="Paste JSON payload here..."
               rows={8}
-              className={`w-full bg-theme-input text-theme-primary border rounded-lg px-4 py-2 font-mono text-sm ${
-                customPayloadError ? 'border-red-500' : 'border-theme'
+              className={`w-full rounded-lg border bg-violet-950/30 px-3 py-2 font-mono text-sm text-theme-primary placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-theme-focus ${
+                customPayloadError ? 'border-red-500' : 'border-white/15'
               }`}
             />
             {customPayloadError && (
-              <p className="text-red-500 text-sm mt-1">{customPayloadError}</p>
+              <p className="text-red-300 text-sm mt-1">{customPayloadError}</p>
             )}
           </div>
         )}
 
         <button
           onClick={() => {
-            console.log('[Bootstrap] Start Bootstrap button clicked, step2Status:', step2Status);
+            console.log('[Bootstrap] Start bootstrap button clicked, step2Status:', step2Status);
             handleStartBootstrap();
           }}
           disabled={step2Status === 'waiting' || step2Status === 'in-progress' || step2Status === 'disabled'}
-          className="bg-theme-button-primary text-theme-primary px-4 py-2 rounded-lg hover:bg-theme-button-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className={BTN_PRIMARY}
         >
           {step2Status === 'in-progress' ? (
             <>
               <i className="fas fa-spinner fa-spin mr-2"></i>
-              Starting Bootstrap...
+              Starting bootstrap...
             </>
           ) : (
             <>
               <i className="fas fa-rocket mr-2"></i>
-              Start Bootstrap
+              Start bootstrap
             </>
           )}
         </button>
 
         {bootstrapTaskId && (
-          <div className="mt-4 p-4 bg-theme-input rounded-lg border border-theme">
+          <div className="mt-4 rounded-lg border border-white/15 bg-violet-950/30 p-4">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-theme-primary font-semibold">Bootstrap Status</span>
+              <span className="text-theme-primary font-semibold">Bootstrap status</span>
               {lastChecked && (
                 <span className="text-sm text-theme-primary opacity-70">
                   Last checked: {lastChecked}
@@ -206,7 +207,7 @@ export const Bootstrap: React.FC<BootstrapProps> = ({
               </div>
               {bootstrapLastUpdate && (
                 <div>
-                  <span className="text-theme-primary opacity-70">Last Update: </span>
+                  <span className="text-theme-primary opacity-70">Last update: </span>
                   <span className="text-theme-primary">
                     {new Date(bootstrapLastUpdate).toLocaleString()}
                   </span>
@@ -219,10 +220,10 @@ export const Bootstrap: React.FC<BootstrapProps> = ({
                     {bootstrapStatus.state}
                   </span>
                   {bootstrapStatus.result && (
-                    <div className="mt-2 pl-4 border-l-2 border-theme-card-hover">
+                    <div className="mt-2 pl-4 border-l-2 border-white/15">
                       <div className="text-theme-primary">{bootstrapStatus.result.message}</div>
                       {bootstrapStatus.result.error && (
-                        <div className="text-red-500 mt-1">{bootstrapStatus.result.error}</div>
+                        <div className="text-red-300 mt-1">{bootstrapStatus.result.error}</div>
                       )}
                     </div>
                   )}

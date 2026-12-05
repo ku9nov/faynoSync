@@ -248,7 +248,7 @@ export const TokenSettings: React.FC = () => {
   return (
     <div className="space-y-6">
       <div className="rounded-lg p-4 border border-theme-card-hover">
-        <h2 className="text-lg font-semibold text-theme-primary mb-4">Create CI/CD Token</h2>
+        <h2 className="text-lg font-semibold text-theme-primary mb-4">Create CI/CD token</h2>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="md:col-span-2">
@@ -400,7 +400,7 @@ export const TokenSettings: React.FC = () => {
       <AllowedItemsModal
         isOpen={isAllowedAppsModalOpen}
         onClose={() => setIsAllowedAppsModalOpen(false)}
-        title="Allowed Apps"
+        title="Allowed apps"
         items={appItems}
         selectedIds={selectedAppIds}
         onSave={setSelectedAppIds}

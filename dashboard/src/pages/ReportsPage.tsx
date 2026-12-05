@@ -307,7 +307,7 @@ export const ReportsPage = () => {
                 />
               </div>
               <FilterSelect
-                label="Event Type"
+                label="Event type"
                 value={filters.type ?? ''}
                 anyLabel="Any event type"
                 options={EVENT_TYPES}
@@ -333,7 +333,7 @@ export const ReportsPage = () => {
               </div>
 
               <div>
-                <label className={FIELD_LABEL}>Last Seen From</label>
+                <label className={FIELD_LABEL}>Last seen from</label>
                 <DatePicker
                   selected={fromDate}
                   onChange={handleFromChange}
@@ -349,7 +349,7 @@ export const ReportsPage = () => {
                 />
               </div>
               <div>
-                <label className={FIELD_LABEL}>Last Seen To</label>
+                <label className={FIELD_LABEL}>Last seen to</label>
                 <DatePicker
                   selected={toDate}
                   onChange={handleToChange}
@@ -393,10 +393,10 @@ export const ReportsPage = () => {
                       <th className="px-3 py-2 text-left">System</th>
                       <th className="px-3 py-2 text-left">Event</th>
                       <th className="px-3 py-2 text-center">Occurrences</th>
-                      <th className="px-3 py-2 text-left">First Seen</th>
-                      <th className="px-3 py-2 text-left">Last Seen</th>
+                      <th className="px-3 py-2 text-left">First seen</th>
+                      <th className="px-3 py-2 text-left">Last seen</th>
                       <th className="px-3 py-2 text-center">Status</th>
-                      <th className="px-3 py-2 text-left">Tags / Note</th>
+                      <th className="px-3 py-2 text-left">Tags / note</th>
                       <th className="px-3 py-2 text-center">Details</th>
                       <th className="px-3 py-2 text-center">Actions</th>
                     </tr>

@@ -70,7 +70,7 @@ describe('reports page', () => {
     const { user } = renderPage();
     await screen.findByText('Update Failure');
     await pick(user, 'Application', 'alpha');
-    await pick(user, 'Event Type', 'crash');
+    await pick(user, 'Event type', 'crash');
     await user.type(screen.getByPlaceholderText('e.g. 1.4.2'), '1.2.3');
     await user.type(screen.getByPlaceholderText('e.g. checksum_mismatch'), 'oom');
     await waitFor(() =>

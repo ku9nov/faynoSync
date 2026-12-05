@@ -183,7 +183,7 @@ const SinglePointTrendView = ({
 }) => (
   <div className="h-full w-full flex items-center justify-center">
     <div className="text-center">
-      <p className="text-theme-secondary text-xs sm:text-sm uppercase tracking-[0.08em]">Single Day Snapshot</p>
+      <p className="text-theme-secondary text-xs sm:text-sm uppercase tracking-[0.08em]">Single day snapshot</p>
       <p className="mt-3 text-4xl sm:text-5xl font-semibold tabular-nums" style={{ color }}>
         {formatNumber(value)}
       </p>
@@ -443,7 +443,7 @@ export const StatisticsPage = () => {
                 <svg className="w-16 h-16 mx-auto text-theme-primary mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                 </svg>
-                <h3 className="text-xl font-semibold text-theme-primary mb-2">No Data Available</h3>
+                <h3 className="text-xl font-semibold text-theme-primary mb-2">No data available</h3>
                 <p className="text-theme-primary opacity-75">There are no statistics available for the selected period.</p>
               </div>
             </div>
@@ -479,7 +479,7 @@ export const StatisticsPage = () => {
 
           <div className={`${PANEL_CLASS} relative z-30 p-4 sm:p-6 mb-4 sm:mb-8`}>
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-theme-primary text-base sm:text-lg font-semibold">Filters & Time Range</h2>
+              <h2 className="text-theme-primary text-base sm:text-lg font-semibold">Filters & time range</h2>
               <span className="text-theme-secondary text-xs sm:text-sm">
                 {data.summary?.total_requests || 0} requests in view
               </span>
@@ -505,7 +505,7 @@ export const StatisticsPage = () => {
                     d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" 
                   />
                 </svg>
-                {isLoading ? 'Updating...' : 'Update Data'}
+                {isLoading ? 'Updating...' : 'Update data'}
               </button>
               <div className="flex flex-col sm:flex-row flex-wrap items-stretch w-full sm:w-auto space-y-2 sm:space-y-0 sm:space-x-4">
                 <button
@@ -520,14 +520,14 @@ export const StatisticsPage = () => {
                   aria-pressed={filters.range === 'week'}
                   className="header-additional-btn px-2 sm:px-4 py-2 text-sm sm:text-base"
                 >
-                  Last Week
+                  Last week
                 </button>
                 <button
                   onClick={() => handleTimeRangeChange('month')}
                   aria-pressed={filters.range === 'month'}
                   className="header-additional-btn px-2 sm:px-4 py-2 text-sm sm:text-base"
                 >
-                  Last Month
+                  Last month
                 </button>
                 <div className="date-picker-container relative w-full sm:w-auto">
                   <button
@@ -535,7 +535,7 @@ export const StatisticsPage = () => {
                     aria-pressed={Boolean(filters.date)}
                     className="header-additional-btn w-full sm:w-auto px-2 sm:px-4 py-2 text-sm sm:text-base"
                   >
-                    {filters.date ? new Date(filters.date).toLocaleDateString() : 'Custom Date'}
+                    {filters.date ? new Date(filters.date).toLocaleDateString() : 'Custom date'}
                   </button>
                   {showDatePicker && (
                     <div className="absolute z-[90] mt-2 right-0" style={DATE_PICKER_POPUP_STYLE}>
@@ -605,27 +605,27 @@ export const StatisticsPage = () => {
           {/* Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-4 mb-4 sm:mb-8">
             <StatCard
-              title="Total Requests"
+              title="Total requests"
               value={data.summary?.total_requests || 0}
               icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>}
             />
             <StatCard
-              title="Unique Clients"
+              title="Unique clients"
               value={data.summary?.unique_clients || 0}
               icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>}
             />
             <StatCard
-              title="Latest Version Users"
+              title="Latest version users"
               value={data.summary?.clients_using_latest_version || 0}
               icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>}
             />
             <StatCard
-              title="Outdated Clients"
+              title="Outdated clients"
               value={data.summary?.clients_outdated || 0}
               icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>}
             />
             <StatCard
-              title="Active Apps"
+              title="Active apps"
               value={data.summary?.total_active_apps || 0}
               icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>}
             />
@@ -635,7 +635,7 @@ export const StatisticsPage = () => {
           {rolloutRows.length > 0 && (
             <div className={`${PANEL_CLASS} p-3 sm:p-6 mb-4 sm:mb-8`}>
               <div className="flex items-center justify-between mb-2 sm:mb-4">
-                <h3 className="text-base sm:text-lg font-semibold text-theme-primary">Rollout Health</h3>
+                <h3 className="text-base sm:text-lg font-semibold text-theme-primary">Rollout health</h3>
                 <span className="text-theme-secondary text-xs sm:text-sm">
                   {rolloutRows.length} staged {rolloutRows.length === 1 ? 'rollout' : 'rollouts'}
                 </span>
@@ -668,7 +668,7 @@ export const StatisticsPage = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-8 mb-4 sm:mb-8">
             {/* Total Requests Trend */}
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
-              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Total Requests Trend</h3>
+              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Total requests trend</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
                 {hasTrendData ? (
                   showSinglePointTrend ? (
@@ -716,7 +716,7 @@ export const StatisticsPage = () => {
 
             {/* Unique Clients Trend */}
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
-              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Unique Clients Trend</h3>
+              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Unique clients trend</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
                 {hasTrendData ? (
                   showSinglePointTrend ? (
@@ -764,7 +764,7 @@ export const StatisticsPage = () => {
 
             {/* Latest Version Users Trend */}
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
-              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Latest Version Users Trend</h3>
+              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Latest version users trend</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
                 {hasTrendData ? (
                   showSinglePointTrend ? (
@@ -812,7 +812,7 @@ export const StatisticsPage = () => {
 
             {/* Outdated Clients Trend */}
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
-              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Outdated Clients Trend</h3>
+              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Outdated clients trend</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
                 {hasTrendData ? (
                   showSinglePointTrend ? (
@@ -863,7 +863,7 @@ export const StatisticsPage = () => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-8 mb-4 sm:mb-8">
             {/* Version Usage Chart */}
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
-              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Version Usage</h3>
+              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Version usage</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
                 {data.versions?.usage ? (
                   <ResponsiveContainer width="100%" height="100%">
@@ -900,7 +900,7 @@ export const StatisticsPage = () => {
 
             {/* Platform Distribution Chart */}
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
-              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Platform Distribution</h3>
+              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Platform distribution</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
                 {data.platforms ? (
                   <ResponsiveContainer width="100%" height="100%">
@@ -938,7 +938,7 @@ export const StatisticsPage = () => {
 
             {/* Architecture Distribution Chart */}
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
-              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Architecture Distribution</h3>
+              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Architecture distribution</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
                 {data.architectures ? (
                   <ResponsiveContainer width="100%" height="100%">
@@ -976,7 +976,7 @@ export const StatisticsPage = () => {
 
             {/* Channel Distribution Chart */}
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
-              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Channel Distribution</h3>
+              <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Channel distribution</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
                 {data.channels ? (
                   <ResponsiveContainer width="100%" height="100%">
@@ -1015,14 +1015,14 @@ export const StatisticsPage = () => {
 
           {/* Version Table */}
           <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
-            <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Version Details</h3>
+            <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Version details</h3>
             <div className="overflow-x-auto">
               {data.versions?.usage ? (
                 <table className="min-w-full divide-y divide-theme-card-hover">
                   <thead className="bg-white/5">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-medium text-theme-primary uppercase tracking-wider">Version</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-theme-primary uppercase tracking-wider">Client Count</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-theme-primary uppercase tracking-wider">Client count</th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-theme-primary uppercase tracking-wider">% of Total</th>
                     </tr>
                   </thead>

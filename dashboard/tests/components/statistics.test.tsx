@@ -58,34 +58,34 @@ const statValue = (title: string) => screen.getByText(title).nextElementSibling?
 describe('statistics page', () => {
   it('shows summary cards and version share', async () => {
     renderPage();
-    expect(await screen.findByText('Total Requests')).toBeInTheDocument();
-    expect(statValue('Total Requests')).toBe('12345');
-    expect(statValue('Unique Clients')).toBe('100');
-    expect(statValue('Latest Version Users')).toBe('70');
-    expect(statValue('Outdated Clients')).toBe('30');
-    expect(statValue('Active Apps')).toBe('2');
-    const table = within(screen.getByText('Version Details').parentElement as HTMLElement);
+    expect(await screen.findByText('Total requests')).toBeInTheDocument();
+    expect(statValue('Total requests')).toBe('12345');
+    expect(statValue('Unique clients')).toBe('100');
+    expect(statValue('Latest version users')).toBe('70');
+    expect(statValue('Outdated clients')).toBe('30');
+    expect(statValue('Active apps')).toBe('2');
+    const table = within(screen.getByText('Version details').parentElement as HTMLElement);
     expect(table.getByText('70.0%')).toBeInTheDocument();
     expect(table.getByText('30.0%')).toBeInTheDocument();
   });
 
   it('asks for today by default and switches ranges', async () => {
     const { user } = renderPage();
-    await screen.findByText('Total Requests');
+    await screen.findByText('Total requests');
     const today = new Date().toISOString().split('T')[0];
     expect(lastCall('GET', '/telemetry').query.get('date')).toBe(today);
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
-    await user.click(screen.getByRole('button', { name: 'Last Week' }));
+    await user.click(screen.getByRole('button', { name: 'Last week' }));
     await waitFor(() => expect(lastCall('GET', '/telemetry').query.get('range')).toBe('week'));
-    expect(screen.getByRole('button', { name: 'Last Week' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Last week' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'false');
-    await user.click(screen.getByRole('button', { name: 'Last Month' }));
+    await user.click(screen.getByRole('button', { name: 'Last month' }));
     await waitFor(() => expect(lastCall('GET', '/telemetry').query.get('range')).toBe('month'));
   });
 
   it('sends multi-select filters joined by commas and removes them', async () => {
     const { user } = renderPage();
-    await screen.findByText('Total Requests');
+    await screen.findByText('Total requests');
     await pick(user, 'Channels', 'stable');
     await pick(user, 'Channels', 'nightly');
     await pick(user, 'Platforms', 'linux');
@@ -104,13 +104,13 @@ describe('statistics page', () => {
   it('shows the empty state when telemetry has nothing', async () => {
     server.use(route('get', '/telemetry', () => HttpResponse.json(null)));
     renderPage();
-    expect(await screen.findByText('No Data Available')).toBeInTheDocument();
+    expect(await screen.findByText('No data available')).toBeInTheDocument();
   });
 
   it('asks for a custom date picked in the calendar', async () => {
     const { user } = renderPage();
-    await screen.findByText('Total Requests');
-    await user.click(screen.getByRole('button', { name: 'Custom Date' }));
+    await screen.findByText('Total requests');
+    await user.click(screen.getByRole('button', { name: 'Custom date' }));
     const first = document.querySelector('.react-datepicker__day--001:not(.react-datepicker__day--outside-month)') as HTMLElement;
     await user.click(first);
     const now = new Date();
@@ -121,14 +121,14 @@ describe('statistics page', () => {
     expect(screen.getByRole('button', { name: new Date(expected).toLocaleDateString() })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Today' }));
     await waitFor(() => expect(lastCall('GET', '/telemetry').query.get('date')).toBe(new Date().toISOString().split('T')[0]));
-    expect(screen.getByRole('button', { name: 'Custom Date' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Custom date' })).toBeInTheDocument();
   });
 
-  it('refetches on "Update Data"', async () => {
+  it('refetches on "Update data"', async () => {
     const { user } = renderPage();
-    await screen.findByText('Total Requests');
+    await screen.findByText('Total requests');
     const before = callsTo('GET', '/telemetry').filter((c) => !c.query.has('apps')).length;
-    await user.click(screen.getByRole('button', { name: 'Update Data' }));
+    await user.click(screen.getByRole('button', { name: 'Update data' }));
     await waitFor(() => expect(callsTo('GET', '/telemetry').filter((c) => !c.query.has('apps')).length).toBe(before + 1));
   });
 
@@ -139,7 +139,7 @@ describe('statistics page', () => {
       ),
     );
     renderPage();
-    expect((await screen.findAllByText('Single Day Snapshot')).length).toBe(4);
+    expect((await screen.findAllByText('Single day snapshot')).length).toBe(4);
     expect(screen.getByText('4,321')).toBeInTheDocument();
     expect(screen.getByText('77')).toBeInTheDocument();
   });
@@ -147,7 +147,7 @@ describe('statistics page', () => {
   it('marks sections without data', async () => {
     server.use(route('get', '/telemetry', () => HttpResponse.json(telemetry({ daily_stats: [], platforms: [], architectures: [], channels: [] }))));
     renderPage();
-    await screen.findByText('Total Requests');
+    await screen.findByText('Total requests');
     expect(screen.getAllByText('No data available for this section').length).toBeGreaterThanOrEqual(2);
   });
 
@@ -165,7 +165,7 @@ describe('statistics page', () => {
       ],
     };
     renderPage();
-    expect(await screen.findByText('Rollout Health')).toBeInTheDocument();
+    expect(await screen.findByText('Rollout health')).toBeInTheDocument();
     const rowEl = (await screen.findByText('v2.0.0')).closest('div[class*="p-4"]') as HTMLElement;
     const row = within(rowEl);
     expect(row.getByText('alpha')).toBeInTheDocument();
@@ -188,9 +188,9 @@ describe('statistics page', () => {
     db.versions = [version('a', { Version: '2.0.0', RolloutPercent: 100 }), version('b', { Version: '2.1.0', RolloutPercent: 50 })];
     adoption.alpha = { unique: 0, usage: [] };
     renderPage();
-    await screen.findByText('Total Requests');
+    await screen.findByText('Total requests');
     await waitFor(() => expect(callsTo('GET', '/telemetry').some((c) => c.query.get('apps') === 'alpha')).toBe(true));
-    expect(screen.queryByText('Rollout Health')).toBeNull();
+    expect(screen.queryByText('Rollout health')).toBeNull();
     expect(screen.queryByText('v2.0.0')).toBeNull();
   });
 });

@@ -83,7 +83,7 @@ describe('SignUpPage', () => {
   const fill = async (user: ReturnType<typeof renderWithProviders>['user'], confirm = 'secret123') => {
     await user.type(screen.getByPlaceholderText('Username'), 'newuser');
     await user.type(screen.getByPlaceholderText('password'), 'secret123');
-    await user.type(screen.getByPlaceholderText('Confirm Password'), confirm);
+    await user.type(screen.getByPlaceholderText('Confirm password'), confirm);
     await user.type(screen.getByPlaceholderText('secretKey'), 'sk');
   };
 
@@ -107,7 +107,7 @@ describe('SignUpPage', () => {
     await user.click(screen.getByRole('button', { name: 'Register' }));
     await waitFor(() => expect(location()).toBe('/applications'));
     expect(body).toEqual({ username: 'newuser', password: 'secret123', api_key: 'sk' });
-    expect(await screen.findByText('Signed Up successfully.')).toBeInTheDocument();
+    expect(await screen.findByText('Signed up successfully.')).toBeInTheDocument();
   });
 
   it('shows the server error', async () => {

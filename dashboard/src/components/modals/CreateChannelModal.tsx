@@ -12,8 +12,8 @@ export const CreateChannelModal: React.FC<CreateChannelModalProps> = ({ onClose 
   return (
     <CreateEntityModal
       onClose={onClose}
-      title="Create Channel"
-      entityName="Channel Name"
+      title="Create channel"
+      entityName="Channel name"
       onSubmit={createChannel}
     />
   );

@@ -34,7 +34,7 @@ export const SettingsPage = () => {
 
   const menuItems = [
     { id: 'users' as SettingsPage, label: 'Users', icon: 'fa-users' },
-    { id: 'tokens' as SettingsPage, label: 'CI/CD Tokens', icon: 'fa-key' },
+    { id: 'tokens' as SettingsPage, label: 'CI/CD tokens', icon: 'fa-key' },
     { id: 'tuf' as SettingsPage, label: 'TUF', icon: 'fa-shield-alt' },
   ];
 

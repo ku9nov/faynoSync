@@ -59,7 +59,7 @@ export const ChannelsPage = () => {
           <Header
             title="Channels"
             onCreateClick={openCreateModal}
-            createButtonText="Create Channel"
+            createButtonText="Create channel"
             onSearchChange={setSearchTerm}
             onMenuClick={() => setIsSidebarOpen(true)}
           />

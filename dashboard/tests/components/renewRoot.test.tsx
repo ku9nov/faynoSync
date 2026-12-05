@@ -37,7 +37,7 @@ const renderRenew = async () => {
   const utils = renderWithProviders(
     <RenewRoot selectedApp="beta" isBootstrapSuccess onSaveToHistory={onSaveToHistory} onCheckTufTasks={onCheckTufTasks} />,
   );
-  await utils.user.click(screen.getByRole('heading', { name: 'Renew Root' }));
+  await utils.user.click(screen.getByRole('heading', { name: 'Renew root' }));
   return { ...utils, onSaveToHistory, onCheckTufTasks };
 };
 
@@ -51,7 +51,7 @@ const typeJson = async (user: Awaited<ReturnType<typeof renderRenew>>['user'], e
 describe('RenewRoot', () => {
   it('renders nothing before bootstrap', () => {
     renderWithProviders(<RenewRoot selectedApp="beta" isBootstrapSuccess={false} onSaveToHistory={vi.fn()} onCheckTufTasks={vi.fn()} />);
-    expect(screen.queryByRole('heading', { name: 'Renew Root' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Renew root' })).toBeNull();
   });
 
   it('loads the trusted root and explains the next version', async () => {
@@ -100,13 +100,13 @@ describe('RenewRoot', () => {
     const { user, onSaveToHistory, onCheckTufTasks } = await renderRenew();
     const box = screen.getByPlaceholderText(/Paste the contents of out\/root-metadata.json here/);
     await typeJson(user, box, '{oops');
-    await user.click(screen.getByRole('button', { name: /Submit Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Submit metadata/ }));
     expect(screen.getByText('Invalid JSON format')).toBeInTheDocument();
     expect(callsTo('POST', '/tuf/v1/metadata')).toHaveLength(0);
 
     const renewed = { signed: { ...root.signed, version: 4 }, signatures: [] };
     await typeJson(user, box, JSON.stringify(renewed));
-    await user.click(screen.getByRole('button', { name: /Submit Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Submit metadata/ }));
     expect(await screen.findByText('Metadata submitted successfully!')).toBeInTheDocument();
     expect(lastCall('POST', '/tuf/v1/metadata').json).toEqual({ metadata: { root: renewed } });
     expect(lastCall('POST', '/tuf/v1/metadata').query.get('appName')).toBe('beta');
@@ -122,7 +122,7 @@ describe('RenewRoot', () => {
     server.use(route('post', '/tuf/v1/metadata', () => HttpResponse.json({ message: 'version must increase' }, { status: 400 })));
     const { user, onSaveToHistory } = await renderRenew();
     await typeJson(user, screen.getByPlaceholderText(/root-metadata.json/), '{}');
-    await user.click(screen.getByRole('button', { name: /Submit Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Submit metadata/ }));
     expect(await screen.findByText('version must increase')).toBeInTheDocument();
     expect(onSaveToHistory).toHaveBeenCalledWith(expect.objectContaining({ operation: 'root-meta-update', status: 'failed' }));
   });
@@ -131,7 +131,7 @@ describe('RenewRoot', () => {
     const { user } = await renderRenew();
     await typeJson(user, signatureBox(), '{"keyid":"k1"}');
     expect(screen.getByText('Signature must contain keyid and sig fields')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
     expect(callsTo('POST', '/tuf/v1/metadata/sign')).toHaveLength(0);
   });
 
@@ -150,7 +150,7 @@ describe('RenewRoot', () => {
     const { user } = await renderRenew();
     await screen.findByText('version 3');
     await typeJson(user, signatureBox(), '{"keyid":"k1aaaaaaaaaa","sig":"abc"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
     expect(await screen.findByText('Threshold not reached yet')).toBeInTheDocument();
     expect(screen.getByText('1 / 2')).toBeInTheDocument();
     expect(screen.getByText('1 more signature required to reach the root threshold')).toBeInTheDocument();
@@ -169,7 +169,7 @@ describe('RenewRoot', () => {
     server.use(route('post', '/tuf/v1/metadata/sign', () => HttpResponse.json({ message: 'Metadata update finished' })));
     const { user } = await renderRenew();
     await typeJson(user, signatureBox(), '{"keyid":"k2","sig":"def"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
     expect(await screen.findByText('Metadata update finished! The renewed root is live.')).toBeInTheDocument();
   });
 
@@ -177,7 +177,7 @@ describe('RenewRoot', () => {
     server.use(route('post', '/tuf/v1/metadata/sign', () => HttpResponse.json({ error: 'signature does not verify' }, { status: 400 })));
     const { user } = await renderRenew();
     await typeJson(user, signatureBox(), '{"keyid":"k2","sig":"bad"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
     expect(await screen.findByText('Error submitting signature')).toBeInTheDocument();
     expect(signatureBox()).toHaveValue('{"keyid":"k2","sig":"bad"}');
   });
@@ -189,7 +189,7 @@ describe('RenewRoot', () => {
   ])('checks signing status %j', async (body, status, text) => {
     server.use(route('get', '/tuf/v1/metadata/sign', () => HttpResponse.json(body, { status })));
     const { user } = await renderRenew();
-    await user.click(screen.getByRole('button', { name: /Check Status/ }));
+    await user.click(screen.getByRole('button', { name: /Check status/ }));
     expect((await screen.findAllByText(text)).length).toBeGreaterThan(0);
   });
 
@@ -203,16 +203,16 @@ describe('RenewRoot', () => {
   });
   const sign = async (user: Awaited<ReturnType<typeof renderRenew>>['user']) => {
     await typeJson(user, signatureBox(), '{"keyid":"k2","sig":"s"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
   };
 
   it('shows, copies and re-fetches the trusted root', async () => {
     const { user } = await renderRenew();
     await screen.findByText('version 3');
-    await user.click(screen.getAllByRole('button', { name: /Current Root Metadata \(click to expand\)/ })[0]);
+    await user.click(screen.getAllByRole('button', { name: /Current root metadata \(click to expand\)/ })[0]);
     expect(screen.getByText(/"threshold": 2/, { selector: 'pre' })).toBeInTheDocument();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getAllByRole('button', { name: /Copy Root Metadata/ })[0]);
+    await user.click(screen.getAllByRole('button', { name: /Copy root metadata/ })[0]);
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(root, null, 2));
     expect(await screen.findByText('Root metadata copied to clipboard successfully!')).toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: /Get current root/ })[0]);
@@ -222,7 +222,7 @@ describe('RenewRoot', () => {
   it('copies the renew command', async () => {
     const { user } = await renderRenew();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getByRole('button', { name: /Copy Command/ }));
+    await user.click(screen.getByRole('button', { name: /Copy command/ }));
     expect(writeText).toHaveBeenCalledWith(screen.getByText(/tuf-kms renew root/, { selector: 'pre' }).textContent);
     expect(await screen.findByText('Command copied to clipboard successfully!')).toBeInTheDocument();
   });
@@ -267,7 +267,7 @@ describe('RenewRoot', () => {
   ])('checks signing status %j (%i)', async (body, status, text) => {
     server.use(route('get', '/tuf/v1/metadata/sign', () => HttpResponse.json(body, { status })));
     const { user } = await renderRenew();
-    await user.click(screen.getByRole('button', { name: /Check Status/ }));
+    await user.click(screen.getByRole('button', { name: /Check status/ }));
     expect(await screen.findByText(text, { selector: 'p' })).toBeInTheDocument();
   });
 

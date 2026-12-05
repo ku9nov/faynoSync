@@ -58,7 +58,7 @@ export const ArchitecturesPage = () => {
           <Header
             title='Architectures'
             onCreateClick={openCreateArchitecture}
-            createButtonText='Create Architecture'
+            createButtonText='Create architecture'
             onSearchChange={setSearchTerm}
             onMenuClick={() => setIsSidebarOpen(true)}
           />

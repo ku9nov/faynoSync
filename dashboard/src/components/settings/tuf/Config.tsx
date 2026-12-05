@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { TufConfig } from '@/components/settings/tuf/types';
 import { MetadataUpdatePanel } from '@/components/settings/tuf/MetadataUpdatePanel';
+import { BTN_PRIMARY, FIELD_INPUT } from '@/components/common/ui';
+
+const STANDARD_EXPIRATIONS = new Set(['root_expiration', 'targets_expiration', 'snapshot_expiration', 'timestamp_expiration']);
 
 interface ConfigProps {
   selectedApp: string;
@@ -51,34 +54,71 @@ export const Config: React.FC<ConfigProps> = ({
     return null;
   }
 
+  const days = (n: number) => (n === 1 ? '1 day' : `${n} days`);
+
+  const delegatedExpirations = tufConfig
+    ? Object.entries(tufConfig).flatMap(([key, value]) =>
+        key.endsWith('_expiration') && !STANDARD_EXPIRATIONS.has(key) && typeof value === 'number'
+          ? [{ role: key.slice(0, -'_expiration'.length), days: value }]
+          : [],
+      )
+    : [];
+
+  const details = tufConfig
+    ? [
+        { label: 'Bootstrap ID', value: tufConfig.bootstrap, mono: true, wide: true },
+        { label: 'Root expiration', value: days(tufConfig.root_expiration) },
+        { label: 'Root keys', value: tufConfig.root_num_keys },
+        { label: 'Root threshold', value: tufConfig.root_threshold },
+        { label: 'Targets online key', value: tufConfig.targets_online_key ? 'Yes' : 'No' },
+        { label: 'Targets keys', value: tufConfig.targets_num_keys },
+        { label: 'Targets threshold', value: tufConfig.targets_threshold },
+        { label: 'Snapshot keys', value: tufConfig.snapshot_num_keys },
+        { label: 'Snapshot threshold', value: tufConfig.snapshot_threshold },
+        { label: 'Timestamp keys', value: tufConfig.timestamp_num_keys },
+        { label: 'Timestamp threshold', value: tufConfig.timestamp_threshold },
+        ...delegatedExpirations.map(({ role, days: n }) => ({
+          label: 'Delegated role expiration',
+          value: `${role}: ${days(n)}`,
+        })),
+      ]
+    : [];
+
+  const expirationFields = tufConfig
+    ? ([
+        { key: 'targets', label: 'Targets expiration (days)', current: tufConfig.targets_expiration },
+        { key: 'snapshot', label: 'Snapshot expiration (days)', current: tufConfig.snapshot_expiration },
+        { key: 'timestamp', label: 'Timestamp expiration (days)', current: tufConfig.timestamp_expiration },
+      ] as const)
+    : [];
+
   return (
-    <div className="bg-theme-card p-6 rounded-lg border border-theme-card-hover">
-      <div className="flex items-center justify-between mb-4">
-        <button
-          onClick={() => setShowConfig(!showConfig)}
-          className="flex items-center gap-3 text-theme-primary hover:text-theme-button-primary transition-colors"
-        >
-          <h2 className="text-lg font-bold">
-            Update TUF config
-          </h2>
-          <i className={`fas fa-chevron-${showConfig ? 'up' : 'down'}`}></i>
-        </button>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            handleRefresh();
-          }}
-          disabled={configLoading}
-          className="text-theme-primary hover:text-theme-button-primary transition-colors disabled:opacity-50"
-          title="Reload config"
-        >
-          <i className={`fas fa-sync ${configLoading ? 'fa-spin' : ''} mr-2`}></i>
-          Refresh
-        </button>
-      </div>
+    <div className="bg-theme-card p-6 rounded-lg border border-white/15">
+      <button
+        type="button"
+        onClick={() => setShowConfig(!showConfig)}
+        aria-expanded={showConfig}
+        className="flex w-full items-center justify-between text-left text-theme-primary transition-colors"
+      >
+        <h2 className="text-lg font-bold">Update TUF config</h2>
+        <i className={`fas fa-chevron-${showConfig ? 'up' : 'down'}`}></i>
+      </button>
 
       {showConfig && (
-        <>
+        <div className="mt-4">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="font-semibold text-theme-primary">Configuration details</h3>
+            <button
+              type="button"
+              onClick={handleRefresh}
+              disabled={configLoading}
+              className="rounded-md px-2 py-1 text-sm text-white/80 transition-colors hover:bg-white/10 hover:text-theme-primary disabled:opacity-50"
+              title="Reload config"
+            >
+              <i className={`fas fa-sync ${configLoading ? 'fa-spin' : ''} mr-2`}></i>
+              Refresh
+            </button>
+          </div>
           {configLoading ? (
             <div className="text-center py-8">
               <i className="fas fa-spinner fa-spin text-theme-primary text-2xl mb-2"></i>
@@ -86,110 +126,37 @@ export const Config: React.FC<ConfigProps> = ({
             </div>
           ) : tufConfig ? (
             <div className="space-y-6">
-              {/* Read-only fields */}
-              <div>
-                <h3 className="text-md font-semibold text-theme-primary mb-3">Configuration Details</h3>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Bootstrap ID</div>
-                    <div className="text-theme-primary font-mono text-sm">{tufConfig.bootstrap}</div>
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                {details.map(({ label, value, mono, wide }, i) => (
+                  <div
+                    key={`${label}-${i}`}
+                    className={`rounded-lg border border-white/15 bg-violet-950/30 p-3${wide ? ' col-span-2' : ''}`}
+                  >
+                    <div className="text-sm text-white/70 mb-1">{label}</div>
+                    <div className={`text-theme-primary${mono ? ' font-mono text-sm break-all' : ''}`}>{value}</div>
                   </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Role Expiration</div>
-                    <div className="text-theme-primary">{tufConfig.role_expiration} days</div>
-                  </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Root Expiration</div>
-                    <div className="text-theme-primary">{tufConfig.root_expiration} days</div>
-                  </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Root Keys</div>
-                    <div className="text-theme-primary">{tufConfig.root_num_keys}</div>
-                  </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Root Threshold</div>
-                    <div className="text-theme-primary">{tufConfig.root_threshold}</div>
-                  </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Snapshot Keys</div>
-                    <div className="text-theme-primary">{tufConfig.snapshot_num_keys}</div>
-                  </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Snapshot Threshold</div>
-                    <div className="text-theme-primary">{tufConfig.snapshot_threshold}</div>
-                  </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Targets Keys</div>
-                    <div className="text-theme-primary">{tufConfig.targets_num_keys}</div>
-                  </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Targets Online Key</div>
-                    <div className="text-theme-primary">{tufConfig.targets_online_key}</div>
-                  </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Targets Threshold</div>
-                    <div className="text-theme-primary">{tufConfig.targets_threshold}</div>
-                  </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Timestamp Keys</div>
-                    <div className="text-theme-primary">{tufConfig.timestamp_num_keys}</div>
-                  </div>
-                  <div className="bg-theme-input p-3 rounded-lg border border-theme">
-                    <div className="text-sm text-theme-primary opacity-70 mb-1">Timestamp Threshold</div>
-                    <div className="text-theme-primary">{tufConfig.timestamp_threshold}</div>
-                  </div>
-                </div>
+                ))}
               </div>
 
-              {/* Editable expiration fields */}
               <div>
-                <h3 className="text-md font-semibold text-theme-primary mb-3">Expiration Settings (Editable)</h3>
+                <h3 className="font-semibold text-theme-primary mb-3">Expiration settings</h3>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="bg-theme-input p-4 rounded-lg border border-theme">
-                    <label className="block text-sm text-theme-primary mb-2">
-                      Targets Expiration (days)
-                    </label>
-                    <input
-                      type="number"
-                      value={localExpiration.targets}
-                      onChange={(e) => setLocalExpiration(prev => ({ ...prev, targets: parseInt(e.target.value) || 0 }))}
-                      className="w-full bg-theme-card text-theme-primary border border-theme rounded-lg px-4 py-2"
-                      min="1"
-                    />
-                    <p className="text-xs text-theme-primary opacity-70 mt-1">
-                      Current: {tufConfig.targets_expiration} days
-                    </p>
-                  </div>
-                  <div className="bg-theme-input p-4 rounded-lg border border-theme">
-                    <label className="block text-sm text-theme-primary mb-2">
-                      Snapshot Expiration (days)
-                    </label>
-                    <input
-                      type="number"
-                      value={localExpiration.snapshot}
-                      onChange={(e) => setLocalExpiration(prev => ({ ...prev, snapshot: parseInt(e.target.value) || 0 }))}
-                      className="w-full bg-theme-card text-theme-primary border border-theme rounded-lg px-4 py-2"
-                      min="1"
-                    />
-                    <p className="text-xs text-theme-primary opacity-70 mt-1">
-                      Current: {tufConfig.snapshot_expiration} days
-                    </p>
-                  </div>
-                  <div className="bg-theme-input p-4 rounded-lg border border-theme">
-                    <label className="block text-sm text-theme-primary mb-2">
-                      Timestamp Expiration (days)
-                    </label>
-                    <input
-                      type="number"
-                      value={localExpiration.timestamp}
-                      onChange={(e) => setLocalExpiration(prev => ({ ...prev, timestamp: parseInt(e.target.value) || 0 }))}
-                      className="w-full bg-theme-card text-theme-primary border border-theme rounded-lg px-4 py-2"
-                      min="1"
-                    />
-                    <p className="text-xs text-theme-primary opacity-70 mt-1">
-                      Current: {tufConfig.timestamp_expiration} days
-                    </p>
-                  </div>
+                  {expirationFields.map(({ key, label, current }) => (
+                    <div key={key} className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
+                      <label htmlFor={`tuf-expiration-${key}`} className="block text-sm text-theme-primary mb-2">
+                        {label}
+                      </label>
+                      <input
+                        id={`tuf-expiration-${key}`}
+                        type="number"
+                        value={localExpiration[key]}
+                        onChange={(e) => setLocalExpiration(prev => ({ ...prev, [key]: parseInt(e.target.value) || 0 }))}
+                        className={FIELD_INPUT}
+                        min="1"
+                      />
+                      <p className="text-xs text-white/70 mt-1">Current: {days(current)}</p>
+                    </div>
+                  ))}
                 </div>
               </div>
 
@@ -197,7 +164,7 @@ export const Config: React.FC<ConfigProps> = ({
                 <button
                   onClick={handleUpdateConfig}
                   disabled={configUpdating}
-                  className="bg-theme-button-primary text-theme-primary px-6 py-2 rounded-lg hover:bg-theme-button-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className={BTN_PRIMARY}
                 >
                   {configUpdating ? (
                     <>
@@ -207,7 +174,7 @@ export const Config: React.FC<ConfigProps> = ({
                   ) : (
                     <>
                       <i className="fas fa-save mr-2"></i>
-                      Update Config
+                      Update config
                     </>
                   )}
                 </button>
@@ -223,7 +190,7 @@ export const Config: React.FC<ConfigProps> = ({
               <p className="text-theme-primary opacity-70">No config available</p>
             </div>
           )}
-        </>
+        </div>
       )}
     </div>
   );

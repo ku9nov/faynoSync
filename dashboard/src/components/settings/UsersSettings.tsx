@@ -112,8 +112,8 @@ export const UsersSettings: React.FC = () => {
     setModalSelectedIds(validIds);
     
     // Set title based on type
-    const typeTitle = type.charAt(0).toUpperCase() + type.slice(1);
-    setModalTitle(`Allowed ${typeTitle}s`);
+    const typePlural = { app: 'apps', channel: 'channels', platform: 'platforms', arch: 'architectures' }[type];
+    setModalTitle(`Allowed ${typePlural}`);
     
     // Set items based on type
     setModalItems(getAllItemsForType(type));
@@ -433,7 +433,7 @@ export const UsersSettings: React.FC = () => {
             className="bg-theme-button-primary text-theme-primary px-4 py-2 rounded-lg hover:bg-theme-button-primary-hover transition-colors duration-200"
           >
             <i className="fas fa-user-plus mr-2"></i>
-            Create User
+            Create user
           </button>
         </div>
         

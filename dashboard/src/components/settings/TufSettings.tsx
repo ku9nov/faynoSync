@@ -369,8 +369,11 @@ export const TufSettings: React.FC = () => {
         });
         return updatedHistory;
       });
-      
-      if (!options?.silent) {
+
+      const failedTask = tasks.find(task => task.state === 'FAILURE');
+      if (failedTask) {
+        toastError(failedTask.result?.error || failedTask.result?.message || `TUF task ${failedTask.task_id} failed`);
+      } else if (!options?.silent) {
         toastSuccess('TUF task loaded successfully!');
       }
     } catch (e) {
@@ -640,7 +643,7 @@ export const TufSettings: React.FC = () => {
 
       {/* Update Section */}
       {selectedApp && isBootstrapSuccess && (
-        <div className="rounded-lg border border-theme p-4">
+        <div className="rounded-lg border border-white/15 p-4">
           <div className="mb-4">
             <h2 className="text-xl font-bold text-theme-primary">Update</h2>
             <p className="mt-1 text-sm text-theme-primary opacity-70">
@@ -674,7 +677,7 @@ export const TufSettings: React.FC = () => {
 
       {/* Key Rotation Section */}
       {selectedApp && isBootstrapSuccess && (
-        <div className="rounded-lg border border-theme p-4">
+        <div className="rounded-lg border border-white/15 p-4">
           <div className="mb-4">
             <h2 className="text-xl font-bold text-theme-primary">Rotation</h2>
             <p className="mt-1 text-sm text-theme-primary opacity-70">
