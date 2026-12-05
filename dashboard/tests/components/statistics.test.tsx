@@ -59,7 +59,9 @@ describe('statistics page', () => {
   it('shows summary cards and version share', async () => {
     renderPage();
     expect(await screen.findByText('Total requests')).toBeInTheDocument();
-    expect(statValue('Total requests')).toBe('12345');
+    expect(statValue('Total requests')).toBe('12,345');
+    expect(screen.getByText('12,345 requests in view')).toBeInTheDocument();
+    expect(screen.getByText(/counted under both latest and outdated/)).toBeInTheDocument();
     expect(statValue('Unique clients')).toBe('100');
     expect(statValue('Latest version users')).toBe('70');
     expect(statValue('Outdated clients')).toBe('30');
@@ -87,7 +89,8 @@ describe('statistics page', () => {
     const { user } = renderPage();
     await screen.findByText('Total requests');
     await pick(user, 'Channels', 'stable');
-    await pick(user, 'Channels', 'nightly');
+    // The page stays mounted while the new numbers load, so the multi-select is still open for the next pick.
+    await user.click(within(screen.getByRole('listbox', { name: 'Channels' })).getByRole('option', { name: 'nightly' }));
     await pick(user, 'Platforms', 'linux');
     await waitFor(() => {
       const q = callsTo('GET', '/telemetry').filter((c) => !c.query.has('apps')).pop()!.query;
@@ -115,13 +118,57 @@ describe('statistics page', () => {
     await user.click(first);
     const now = new Date();
     const expected = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    const expectedLabel = new Date(now.getFullYear(), now.getMonth(), 1).toLocaleDateString();
     await waitFor(() => expect(lastCall('GET', '/telemetry').query.get('date')).toBe(expected));
     expect(lastCall('GET', '/telemetry').query.has('range')).toBe(false);
     expect(document.querySelector('.react-datepicker')).toBeNull();
-    expect(screen.getByRole('button', { name: new Date(expected).toLocaleDateString() })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: expectedLabel })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Today' }));
     await waitFor(() => expect(lastCall('GET', '/telemetry').query.get('date')).toBe(new Date().toISOString().split('T')[0]));
     expect(screen.getByRole('button', { name: 'Custom date' })).toBeInTheDocument();
+  });
+
+  it('keeps the current period when the calendar is closed without a pick', async () => {
+    const { user } = renderPage();
+    await screen.findByText('Total requests');
+    await user.click(screen.getByRole('button', { name: 'Last week' }));
+    await waitFor(() => expect(lastCall('GET', '/telemetry').query.get('range')).toBe('week'));
+    const before = callsTo('GET', '/telemetry').length;
+    await user.click(screen.getByRole('button', { name: 'Custom date' }));
+    expect(document.querySelector('.react-datepicker')).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Custom date' }));
+    expect(document.querySelector('.react-datepicker')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Last week' })).toHaveAttribute('aria-pressed', 'true');
+    expect(callsTo('GET', '/telemetry').length).toBe(before);
+  });
+
+  it('says why when telemetry is disabled on the server', async () => {
+    server.use(route('get', '/telemetry', () => HttpResponse.json({ error: 'Telemetry is not enabled on this instance' }, { status: 403 })));
+    renderPage();
+    expect(await screen.findByText('Statistics unavailable')).toBeInTheDocument();
+    expect(screen.getByText('Telemetry is not enabled on this instance')).toBeInTheDocument();
+    expect(callsTo('GET', '/telemetry').filter((c) => !c.query.has('apps'))).toHaveLength(1);
+  });
+
+  it('shows one empty panel for a period without telemetry', async () => {
+    server.use(
+      route('get', '/telemetry', () =>
+        HttpResponse.json(
+          telemetry({
+            summary: { total_requests: 0, unique_clients: 0, clients_using_latest_version: 0, clients_outdated: 0, total_active_apps: 0 },
+            daily_stats: [],
+            versions: { used_versions_count: 0, known_versions: null, usage: null },
+            platforms: null,
+            architectures: null,
+            channels: null,
+          }),
+        ),
+      ),
+    );
+    renderPage();
+    expect(await screen.findByText('No telemetry for this period')).toBeInTheDocument();
+    expect(screen.queryByText('No data available for this section')).toBeNull();
+    expect(screen.queryByText('Version details')).toBeNull();
   });
 
   it('refetches on "Update data"', async () => {
@@ -141,6 +188,7 @@ describe('statistics page', () => {
     renderPage();
     expect((await screen.findAllByText('Single day snapshot')).length).toBe(4);
     expect(screen.getByText('4,321')).toBeInTheDocument();
+    expect(screen.queryByText(/counted under both latest and outdated/)).toBeNull();
     expect(screen.getByText('77')).toBeInTheDocument();
   });
 

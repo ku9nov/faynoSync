@@ -18,7 +18,6 @@ import { DeleteReportConfirmationModal } from '@/components/modals/DeleteReportC
 import { EditReportGroupModal } from '@/components/modals/EditReportGroupModal';
 import { useToast } from '@/hooks/useToast';
 import DatePicker from 'react-datepicker';
-import 'react-datepicker/dist/react-datepicker.css';
 import '@/styles/cards.css';
 import { Dropdown } from '@/components/common/Dropdown';
 import { DROPDOWN_MENU_STYLE, FIELD_INPUT, FIELD_LABEL } from '@/components/common/ui';

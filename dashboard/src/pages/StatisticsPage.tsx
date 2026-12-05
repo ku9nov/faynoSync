@@ -8,35 +8,33 @@ import { useRolloutVersions, useRolloutAdoption } from '@/hooks/use-query/useRol
 import { useChannelQuery } from '@/hooks/use-query/useChannelQuery';
 import { usePlatformQuery } from '@/hooks/use-query/usePlatformQuery';
 import { useArchitectureQuery } from '@/hooks/use-query/useArchitectureQuery';
-import { useTheme } from '@/providers/themeProvider';
 import { AppListItem } from '@/hooks/use-query/useAppsQuery';
 import { Channel } from '@/hooks/use-query/useChannelQuery';
 import { Platform } from '@/hooks/use-query/usePlatformQuery';
 import { Architecture } from '@/hooks/use-query/useArchitectureQuery';
 import DatePicker from 'react-datepicker';
-import "react-datepicker/dist/react-datepicker.css";
 import { Dropdown } from '@/components/common/Dropdown';
-import { FIELD_LABEL, STATUS_BADGE } from '@/components/common/ui';
+import { BTN_GHOST, FIELD_LABEL, STATUS_BADGE } from '@/components/common/ui';
+import { apiErrorMessage } from '@/config/axios';
 import { getPlatformIcon } from '@/utils/platformIcon';
 
-const PANEL_CLASS = 'bg-theme-card rounded-lg border border-theme-card-hover shadow-md backdrop-blur-lg';
+const PANEL_CLASS = 'bg-theme-card rounded-lg border border-white/15 shadow-md backdrop-blur-lg';
 const CHART_GRID_STROKE = 'rgba(148, 163, 184, 0.25)';
 const CHART_AXIS_STROKE = 'rgba(148, 163, 184, 0.7)';
 const TOOLTIP_STYLE = {
-  backgroundColor: 'var(--theme-card)',
-  border: '1px solid var(--theme-card-hover)',
-  color: 'var(--theme-primary)',
+  background: 'var(--dropdown-bg)',
+  border: '1px solid rgba(255, 255, 255, 0.15)',
+  color: '#FFFFFF',
   borderRadius: '12px',
-  boxShadow: '0 10px 30px rgba(15, 23, 42, 0.25)',
+  boxShadow: '0 10px 30px rgba(15, 23, 42, 0.35)',
 };
-const DATE_PICKER_POPUP_STYLE = {
-  backdropFilter: 'blur(20px)',
-  WebkitBackdropFilter: 'blur(20px)',
-  boxShadow: '0 16px 40px rgba(15, 23, 42, 0.35)',
-};
+const TOOLTIP_LABEL_STYLE = { color: '#FFFFFF', fontWeight: 'bold', marginBottom: '4px' };
+const TOOLTIP_ITEM_STYLE = { color: '#FFFFFF', padding: '4px 0' };
+const renderLegendText = (value: string) => <span className="text-white/85">{value}</span>;
 
-const DARK_CHART_COLORS = ['#5AA9FF', '#34D399', '#F59E0B', '#F97316', '#A78BFA', '#2DD4BF', '#FB7185', '#22D3EE'];
-const LIGHT_CHART_COLORS = ['#2563EB', '#059669', '#D97706', '#EA580C', '#7C3AED', '#0D9488', '#E11D48', '#0891B2'];
+// Both themes put the charts on a dark violet field, so one light palette serves both.
+const CHART_COLORS = ['#5AA9FF', '#34D399', '#F59E0B', '#F97316', '#A78BFA', '#2DD4BF', '#FB7185', '#22D3EE'];
+const LINE_COLORS = { requests: CHART_COLORS[0], uniqueClients: CHART_COLORS[1], latestUsers: CHART_COLORS[2], outdatedClients: CHART_COLORS[3] };
 
 type Filters = {
   apps: string[];
@@ -48,17 +46,12 @@ type Filters = {
 };
 
 const StatCard = ({ title, value, icon }: { title: string; value: number; icon: React.ReactNode }) => (
-  <div className={`${PANEL_CLASS} relative overflow-hidden p-5 sm:p-6 transition-all duration-200 hover:-translate-y-1 hover:shadow-xl`}>
-    <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-r from-white/10 via-transparent to-transparent" />
-    <div className="relative flex items-center justify-between gap-3">
-      <div>
-        <p className="text-theme-secondary text-xs uppercase tracking-[0.08em]">{title}</p>
-        <p className="text-2xl sm:text-3xl font-semibold mt-2 text-theme-primary tabular-nums">{value}</p>
-      </div>
-      <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-xl bg-white/10 border border-white/20 flex items-center justify-center text-theme-primary shrink-0">
-        {icon}
-      </div>
-    </div>
+  <div className={`${PANEL_CLASS} relative p-4 sm:p-5`}>
+    <span className="absolute right-4 top-4 text-white/50 sm:right-5 sm:top-5" aria-hidden="true">
+      {icon}
+    </span>
+    <p className="pr-7 text-theme-secondary text-xs uppercase tracking-[0.08em]">{title}</p>
+    <p className="text-2xl sm:text-3xl font-semibold mt-2 text-theme-primary tabular-nums">{formatNumber(value)}</p>
   </div>
 );
 
@@ -239,7 +232,6 @@ const MultiFilter = ({
 
 export const StatisticsPage = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const { theme } = useTheme();
   const [filters, setFilters] = useState<Filters>({
     apps: [],
     channels: [],
@@ -250,54 +242,19 @@ export const StatisticsPage = () => {
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [showDatePicker, setShowDatePicker] = useState(false);
 
-  const tooltipTextColor = theme === 'dark' ? '#FFFFFF' : '#000000';
-  const tooltipContentStyle = React.useMemo(
-    () => ({ ...TOOLTIP_STYLE, color: tooltipTextColor }),
-    [tooltipTextColor]
-  );
-  const tooltipLabelStyle = React.useMemo(
-    () => ({
-      color: tooltipTextColor,
-      fontWeight: 'bold',
-      marginBottom: '4px',
-    }),
-    [tooltipTextColor]
-  );
-  const tooltipItemStyle = React.useMemo(
-    () => ({
-      color: tooltipTextColor,
-      padding: '4px 0',
-    }),
-    [tooltipTextColor]
-  );
-  const chartColors = React.useMemo(
-    () => (theme === 'dark' ? DARK_CHART_COLORS : LIGHT_CHART_COLORS),
-    [theme]
-  );
-  const lineChartConfig = React.useMemo(
-    () => ({
-      requests: chartColors[0],
-      uniqueClients: chartColors[1],
-      latestUsers: chartColors[2],
-      outdatedClients: chartColors[3],
-    }),
-    [chartColors]
-  );
-
-  const sharedTooltipProps = React.useMemo(
-    () => ({
-      contentStyle: tooltipContentStyle,
-      labelStyle: tooltipLabelStyle,
-      itemStyle: tooltipItemStyle,
-      formatter: (value: number | string) => formatNumber(value),
-    }),
-    [tooltipContentStyle, tooltipLabelStyle, tooltipItemStyle]
-  );
+  const chartColors = CHART_COLORS;
+  const lineChartConfig = LINE_COLORS;
+  const sharedTooltipProps = {
+    contentStyle: TOOLTIP_STYLE,
+    labelStyle: TOOLTIP_LABEL_STYLE,
+    itemStyle: TOOLTIP_ITEM_STYLE,
+    formatter: (value: number | string) => formatNumber(value),
+  };
   const { apps = [] } = useAppsQuery();
   const { channels = [] } = useChannelQuery();
   const { platforms = [] } = usePlatformQuery();
   const { architectures = [] } = useArchitectureQuery();
-  const { data, isLoading, refetch } = useTelemetryQuery(filters);
+  const { data, isLoading, isFetching, error, refetch } = useTelemetryQuery(filters);
   const rolloutAppNames = React.useMemo(
     () => (filters.apps.length ? filters.apps : (apps as AppListItem[]).map((a) => a.AppName)),
     [filters.apps, apps]
@@ -355,6 +312,8 @@ export const StatisticsPage = () => {
   const hasTrendData = dailyStats.length > 0;
   const showSinglePointTrend = dailyStats.length === 1;
   const singlePointDateLabel = showSinglePointTrend ? formatChartDateLong(String(dailyStats[0].date)) : '';
+  const isRange = dailyStats.length > 1;
+  const hasTelemetry = hasTrendData || (data?.summary?.total_requests ?? 0) > 0;
 
   const handleOptionClick = (dropdownName: keyof Filters, value: string) => {
     setFilters(prev => {
@@ -368,8 +327,8 @@ export const StatisticsPage = () => {
 
   const handleTimeRangeChange = (range: 'today' | 'week' | 'month' | 'custom') => {
     if (range === 'custom') {
-      setShowDatePicker(true);
-      setFilters(prev => ({ ...prev, range: undefined, date: undefined }));
+      // The period changes only once a day is picked; closing the calendar keeps the current one.
+      setShowDatePicker(prev => !prev);
     } else {
       setShowDatePicker(false);
       setSelectedDate(null);
@@ -443,8 +402,17 @@ export const StatisticsPage = () => {
                 <svg className="w-16 h-16 mx-auto text-theme-primary mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                 </svg>
-                <h3 className="text-xl font-semibold text-theme-primary mb-2">No data available</h3>
-                <p className="text-theme-primary opacity-75">There are no statistics available for the selected period.</p>
+                <h3 className="text-xl font-semibold text-theme-primary mb-2">
+                  {error ? 'Statistics unavailable' : 'No data available'}
+                </h3>
+                <p className="text-theme-primary opacity-75">
+                  {error
+                    ? apiErrorMessage(error, 'Failed to load statistics.')
+                    : 'There are no statistics available for the selected period.'}
+                </p>
+                <button type="button" onClick={() => refetch()} className={`${BTN_GHOST} mt-4`}>
+                  Try again
+                </button>
               </div>
             </div>
           </main>
@@ -481,19 +449,19 @@ export const StatisticsPage = () => {
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-theme-primary text-base sm:text-lg font-semibold">Filters & time range</h2>
               <span className="text-theme-secondary text-xs sm:text-sm">
-                {data.summary?.total_requests || 0} requests in view
+                {formatNumber(data.summary?.total_requests || 0)} requests in view
               </span>
             </div>
 
             {/* Time Range Selector */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between space-y-2 sm:space-y-0 sm:space-x-4">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 sm:gap-4">
               <button
                 onClick={e => { e.currentTarget.blur(); refetch(); }}
-                className={`header-action-btn flex items-center px-2 sm:px-3 py-1.5 text-base sm:text-lg font-semibold ${isLoading ? 'opacity-70 cursor-not-allowed' : ''}`}
-                disabled={isLoading}
+                className={`header-action-btn flex items-center justify-center px-3 py-2 text-sm sm:text-base font-semibold ${isFetching ? 'opacity-70 cursor-not-allowed' : ''}`}
+                disabled={isFetching}
               >
                 <svg 
-                  className={`w-5 h-5 mr-2 ${isLoading ? 'animate-spin' : ''}`}
+                  className={`w-5 h-5 mr-2 ${isFetching ? 'animate-spin' : ''}`}
                   fill="none" 
                   stroke="currentColor" 
                   viewBox="0 0 24 24"
@@ -505,9 +473,9 @@ export const StatisticsPage = () => {
                     d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" 
                   />
                 </svg>
-                {isLoading ? 'Updating...' : 'Update data'}
+                {isFetching ? 'Updating...' : 'Update data'}
               </button>
-              <div className="flex flex-col sm:flex-row flex-wrap items-stretch w-full sm:w-auto space-y-2 sm:space-y-0 sm:space-x-4">
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
                 <button
                   onClick={() => handleTimeRangeChange('today')}
                   aria-pressed={filters.range === 'today' && !filters.date}
@@ -529,24 +497,18 @@ export const StatisticsPage = () => {
                 >
                   Last month
                 </button>
-                <div className="date-picker-container relative w-full sm:w-auto">
+                <div className="date-picker-container relative">
                   <button
                     onClick={() => handleTimeRangeChange('custom')}
                     aria-pressed={Boolean(filters.date)}
+                    aria-expanded={showDatePicker}
                     className="header-additional-btn w-full sm:w-auto px-2 sm:px-4 py-2 text-sm sm:text-base"
                   >
-                    {filters.date ? new Date(filters.date).toLocaleDateString() : 'Custom date'}
+                    {filters.date && selectedDate ? selectedDate.toLocaleDateString() : 'Custom date'}
                   </button>
                   {showDatePicker && (
-                    <div className="absolute z-[90] mt-2 right-0" style={DATE_PICKER_POPUP_STYLE}>
-                      <DatePicker
-                        selected={selectedDate}
-                        onChange={handleDateChange}
-                        inline
-                        maxDate={new Date()}
-                        className="bg-theme-card border border-theme-card-hover rounded-lg shadow-lg"
-                        calendarClassName="react-datepicker"
-                      />
+                    <div className="absolute z-[90] mt-2 right-0">
+                      <DatePicker selected={selectedDate} onChange={handleDateChange} inline maxDate={new Date()} />
                     </div>
                   )}
                 </div>
@@ -557,7 +519,7 @@ export const StatisticsPage = () => {
               <MultiFilter
                 label="Apps"
                 placeholder="All apps"
-                panelClassName={`${PANEL_CLASS} p-3 sm:p-4`}
+                panelClassName="min-w-0"
                 values={filters.apps}
                 onToggle={(value) => handleOptionClick('apps', value)}
                 options={(Array.isArray(apps) ? (apps as AppListItem[]) : []).map((app) => ({
@@ -568,7 +530,7 @@ export const StatisticsPage = () => {
               <MultiFilter
                 label="Channels"
                 placeholder="All channels"
-                panelClassName={`${PANEL_CLASS} p-3 sm:p-4`}
+                panelClassName="min-w-0"
                 values={filters.channels}
                 onToggle={(value) => handleOptionClick('channels', value)}
                 options={(Array.isArray(channels) ? (channels as Channel[]) : []).map((channel) => ({
@@ -579,7 +541,7 @@ export const StatisticsPage = () => {
               <MultiFilter
                 label="Platforms"
                 placeholder="All platforms"
-                panelClassName={`${PANEL_CLASS} p-3 sm:p-4`}
+                panelClassName="min-w-0"
                 values={filters.platforms}
                 onToggle={(value) => handleOptionClick('platforms', value)}
                 options={(Array.isArray(platforms) ? (platforms as Platform[]) : []).map((platform) => ({
@@ -591,7 +553,7 @@ export const StatisticsPage = () => {
               <MultiFilter
                 label="Architectures"
                 placeholder="All architectures"
-                panelClassName={`${PANEL_CLASS} p-3 sm:p-4`}
+                panelClassName="min-w-0"
                 values={filters.architectures}
                 onToggle={(value) => handleOptionClick('architectures', value)}
                 options={(Array.isArray(architectures) ? (architectures as Architecture[]) : []).map((arch) => ({
@@ -603,33 +565,40 @@ export const StatisticsPage = () => {
           </div>
 
           {/* Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-4 mb-4 sm:mb-8">
+          <div className={`grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-4 ${isRange ? 'mb-2' : 'mb-4 sm:mb-8'}`}>
             <StatCard
               title="Total requests"
               value={data.summary?.total_requests || 0}
-              icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>}
+              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>}
             />
             <StatCard
               title="Unique clients"
               value={data.summary?.unique_clients || 0}
-              icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>}
+              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>}
             />
             <StatCard
               title="Latest version users"
               value={data.summary?.clients_using_latest_version || 0}
-              icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>}
+              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" /></svg>}
             />
             <StatCard
               title="Outdated clients"
               value={data.summary?.clients_outdated || 0}
-              icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>}
+              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>}
             />
             <StatCard
               title="Active apps"
               value={data.summary?.total_active_apps || 0}
-              icon={<svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>}
+              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>}
             />
           </div>
+
+          {isRange && (
+            <p className="text-theme-secondary text-xs mb-4 sm:mb-8">
+              Counts cover the whole period: a client that upgraded during it is counted under both latest and outdated,
+              and under every version it ran.
+            </p>
+          )}
 
           {/* Rollout Health */}
           {rolloutRows.length > 0 && (
@@ -664,6 +633,17 @@ export const StatisticsPage = () => {
             </div>
           )}
 
+          {!hasTelemetry ? (
+            <div className={`${PANEL_CLASS} p-6 sm:p-10 text-center`}>
+              <h3 className="text-lg font-semibold text-theme-primary">No telemetry for this period</h3>
+              <p className="mt-2 text-sm text-white/70 max-w-xl mx-auto">
+                Clients are counted when they call <code className="rounded bg-white/10 px-1">/checkVersion</code> with
+                an <code className="rounded bg-white/10 px-1">X-Device-ID</code> header. Pick a longer period or other
+                filters.
+              </p>
+            </div>
+          ) : (
+          <>
           {/* Trend Graphs */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-8 mb-4 sm:mb-8">
             {/* Total Requests Trend */}
@@ -693,6 +673,7 @@ export const StatisticsPage = () => {
                       <Area
                         type="monotoneX"
                         dataKey="total_requests"
+                        name="Requests"
                         stroke={lineChartConfig.requests}
                         strokeWidth={3}
                         fill="url(#requestsTrendArea)"
@@ -741,6 +722,7 @@ export const StatisticsPage = () => {
                       <Area
                         type="monotoneX"
                         dataKey="unique_clients"
+                        name="Unique clients"
                         stroke={lineChartConfig.uniqueClients}
                         strokeWidth={3}
                         fill="url(#uniqueClientsTrendArea)"
@@ -789,6 +771,7 @@ export const StatisticsPage = () => {
                       <Area
                         type="monotoneX"
                         dataKey="clients_using_latest_version"
+                        name="Latest version users"
                         stroke={lineChartConfig.latestUsers}
                         strokeWidth={3}
                         fill="url(#latestUsersTrendArea)"
@@ -837,6 +820,7 @@ export const StatisticsPage = () => {
                       <Area
                         type="monotoneX"
                         dataKey="clients_outdated"
+                        name="Outdated clients"
                         stroke={lineChartConfig.outdatedClients}
                         strokeWidth={3}
                         fill="url(#outdatedClientsTrendArea)"
@@ -865,7 +849,7 @@ export const StatisticsPage = () => {
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
               <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Version usage</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
-                {data.versions?.usage ? (
+                {data.versions?.usage?.length ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={data.versions.usage}>
                       <defs>
@@ -883,6 +867,7 @@ export const StatisticsPage = () => {
                       />
                       <Bar
                         dataKey="client_count"
+                        name="Clients"
                         fill="url(#versionUsageGradient)"
                         radius={[8, 8, 0, 0]}
                         activeBar={{
@@ -902,7 +887,7 @@ export const StatisticsPage = () => {
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
               <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Platform distribution</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
-                {data.platforms ? (
+                {data.platforms?.length ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -926,7 +911,7 @@ export const StatisticsPage = () => {
                       <Legend
                         verticalAlign="bottom"
                         iconType="circle"
-                        formatter={(value) => <span style={{ color: 'var(--theme-primary)' }}>{value}</span>}
+                        formatter={renderLegendText}
                       />
                     </PieChart>
                   </ResponsiveContainer>
@@ -940,7 +925,7 @@ export const StatisticsPage = () => {
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
               <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Architecture distribution</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
-                {data.architectures ? (
+                {data.architectures?.length ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -964,7 +949,7 @@ export const StatisticsPage = () => {
                       <Legend
                         verticalAlign="bottom"
                         iconType="circle"
-                        formatter={(value) => <span style={{ color: 'var(--theme-primary)' }}>{value}</span>}
+                        formatter={renderLegendText}
                       />
                     </PieChart>
                   </ResponsiveContainer>
@@ -978,7 +963,7 @@ export const StatisticsPage = () => {
             <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
               <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Channel distribution</h3>
               <div className="h-60 sm:h-80 min-w-0 overflow-x-auto">
-                {data.channels ? (
+                {data.channels?.length ? (
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
@@ -1002,7 +987,7 @@ export const StatisticsPage = () => {
                       <Legend
                         verticalAlign="bottom"
                         iconType="circle"
-                        formatter={(value) => <span style={{ color: 'var(--theme-primary)' }}>{value}</span>}
+                        formatter={renderLegendText}
                       />
                     </PieChart>
                   </ResponsiveContainer>
@@ -1017,20 +1002,20 @@ export const StatisticsPage = () => {
           <div className={`${PANEL_CLASS} p-3 sm:p-6`}>
             <h3 className="text-base sm:text-lg font-semibold mb-2 sm:mb-4 text-theme-primary">Version details</h3>
             <div className="overflow-x-auto">
-              {data.versions?.usage ? (
-                <table className="min-w-full divide-y divide-theme-card-hover">
+              {data.versions?.usage?.length ? (
+                <table className="min-w-full divide-y divide-white/10">
                   <thead className="bg-white/5">
                     <tr>
                       <th className="px-6 py-3 text-left text-xs font-medium text-theme-primary uppercase tracking-wider">Version</th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-theme-primary uppercase tracking-wider">Client count</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-theme-primary uppercase tracking-wider">% of Total</th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-theme-primary uppercase tracking-wider">% of clients</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-theme-card-hover">
+                  <tbody className="divide-y divide-white/10">
                     {data.versions.usage.map((version) => (
-                      <tr key={version.version} className="hover:bg-theme-card-hover transition-colors">
+                      <tr key={version.version} className="hover:bg-white/5 transition-colors">
                         <td className="px-6 py-4 whitespace-nowrap text-theme-primary">{version.version}</td>
-                        <td className="px-6 py-4 whitespace-nowrap text-theme-primary">{version.client_count}</td>
+                        <td className="px-6 py-4 whitespace-nowrap text-theme-primary tabular-nums">{formatNumber(version.client_count)}</td>
                         <td className="px-6 py-4 whitespace-nowrap text-theme-primary">
                           {((version.client_count / (data.summary?.unique_clients || 1)) * 100).toFixed(1)}%
                         </td>
@@ -1043,6 +1028,8 @@ export const StatisticsPage = () => {
               )}
             </div>
           </div>
+          </>
+          )}
         </main>
       </div>
     </div>
