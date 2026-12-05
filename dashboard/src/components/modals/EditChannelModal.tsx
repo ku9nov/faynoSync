@@ -21,8 +21,8 @@ export const EditChannelModal: React.FC<EditChannelModalProps> = ({
 
   return (
     <EditModal
-      title="Edit Channel"
-      label="Rename Channel"
+      title="Edit channel"
+      label="Rename channel"
       initialName={channelName}
       onClose={onClose}
       onUpdate={handleUpdate}

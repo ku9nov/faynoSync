@@ -83,6 +83,12 @@
   transform: translateY(-2px) scale(1.04);
 }
 
+.header-additional-btn[aria-pressed="true"] {
+  background: rgba(139, 92, 246, 0.6);
+  border-color: #C4B5FD;
+  font-weight: 700;
+}
+
 .header-settings-btn {
   background: rgba(255,255,255,0.10);
   color: #fff;

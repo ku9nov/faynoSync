@@ -58,7 +58,7 @@ export const SignInPage = () => {
             </div> */}
             <div className='sharedCardContent'>
               <h2 className='sharedCardTitle text-center mb-8'>
-                Sign In
+                Sign in
               </h2>
               <Formik
                 initialValues={initialValues}

@@ -52,7 +52,7 @@ export const PlatformsPage = () => {
           <Header
             title="Platforms"
             onCreateClick={openCreatePlatform}
-            createButtonText="Create Platform"
+            createButtonText="Create platform"
             onSearchChange={setSearchTerm}
             onMenuClick={() => setIsSidebarOpen(true)}
           />

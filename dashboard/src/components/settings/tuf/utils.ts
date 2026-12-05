@@ -3,17 +3,17 @@ import { StepStatus, TaskState } from '@/components/settings/tuf/types';
 export const getStatusColor = (status: StepStatus) => {
   switch (status) {
     case 'ready':
-      return 'text-blue-500';
+      return 'text-blue-300';
     case 'in-progress':
-      return 'text-yellow-500';
+      return 'text-amber-300';
     case 'success':
-      return 'text-green-500';
+      return 'text-green-300';
     case 'error':
-      return 'text-red-500';
+      return 'text-red-300';
     case 'waiting':
     case 'disabled':
     default:
-      return 'text-gray-500';
+      return 'text-white/60';
   }
 };
 
@@ -38,12 +38,12 @@ export const getStatusIcon = (status: StepStatus) => {
 export const getTaskStateColor = (state: TaskState) => {
   switch (state) {
     case 'SUCCESS':
-      return 'text-green-500';
+      return 'text-green-300';
     case 'FAILURE':
-      return 'text-red-500';
+      return 'text-red-300';
     case 'PENDING':
-      return 'text-yellow-500';
+      return 'text-amber-300';
     default:
-      return 'text-gray-500';
+      return 'text-white/60';
   }
 };

@@ -69,12 +69,12 @@ describe('version list', () => {
         critical: 'true',
       });
     });
-    await user.click(screen.getByRole('button', { name: 'Reset Filters' }));
+    await user.click(screen.getByRole('button', { name: 'Reset filters' }));
     await waitFor(() => {
       const q = lastCall('GET', '/search').query;
       expect(['channel', 'platform', 'arch', 'published', 'critical'].filter((k) => q.has(k))).toEqual([]);
     });
-    expect(screen.queryByRole('button', { name: 'Reset Filters' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reset filters' })).toBeNull();
   });
 
   it('paginates through the page query param', async () => {

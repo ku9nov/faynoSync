@@ -16,11 +16,12 @@ import type { ApiError } from '@/config/axios';
 
 interface UploadModalProps {
   onClose: () => void;
+  initialAppName?: string;
 }
 
-export const UploadModal: React.FC<UploadModalProps> = ({ onClose }) => {
+export const UploadModal: React.FC<UploadModalProps> = ({ onClose, initialAppName = '' }) => {
   const [formData, setFormData] = useState({
-    app_name: '',
+    app_name: initialAppName,
     version: '',
     channel: '',
     platform: '',
@@ -125,7 +126,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ onClose }) => {
   return (
     <AdvancedModal
       onClose={onClose}
-      title="Upload Application"
+      title="Upload application"
       onSubmit={handleSubmit}
       submitButtonText="Upload"
       isLoading={isLoading}
@@ -150,7 +151,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ onClose }) => {
       ) : (
         <>
           <div className="mb-4">
-            <label className={FIELD_LABEL}>App Name</label>
+            <label className={FIELD_LABEL}>App name</label>
             <Dropdown
               ariaLabel="App name"
               placeholder="Select an app"

@@ -14,8 +14,8 @@ export const CreateArchitectureModal: React.FC<CreateArchitectureModalProps> = (
   return (
     <CreateEntityModal
       onClose={onClose}
-      title="Create Architecture"
-      entityName="Architecture Name"
+      title="Create architecture"
+      entityName="Architecture name"
       onSubmit={createArchitecture}
     />
   );

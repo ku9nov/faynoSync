@@ -1,6 +1,7 @@
 import React from 'react';
 import { StepStatus, TaskData } from '@/components/settings/tuf/types';
 import { getStatusColor, getStatusIcon, getTaskStateColor } from '@/components/settings/tuf/utils';
+import { BTN_GHOST } from '@/components/common/ui';
 
 interface MonitorStatusProps {
   selectedApp: string;
@@ -28,10 +29,10 @@ export const MonitorStatus: React.FC<MonitorStatusProps> = ({
   }
 
   return (
-    <div className="bg-theme-card p-6 rounded-lg border border-theme-card-hover">
+    <div className="bg-theme-card p-6 rounded-lg border border-white/15">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-bold text-theme-primary">
-          Monitor Status
+          Monitor status
         </h2>
         <div className={`flex items-center ${getStatusColor(step3Status)}`}>
           <i className={`fas ${getStatusIcon(step3Status)} mr-2`}></i>
@@ -44,10 +45,10 @@ export const MonitorStatus: React.FC<MonitorStatusProps> = ({
           <button
             onClick={onCheckBootstrapStatus}
             disabled={!selectedApp}
-            className="bg-theme-button-primary text-theme-primary px-4 py-2 rounded-lg hover:bg-theme-button-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className={BTN_GHOST}
           >
             <i className="fas fa-sync mr-2"></i>
-            Check Bootstrap Status
+            Check bootstrap status
           </button>
           {showBootstrapRecovery && (
             <div className="flex items-center gap-2">
@@ -60,7 +61,7 @@ export const MonitorStatus: React.FC<MonitorStatusProps> = ({
                 {bootstrapRecoveryLoading ? 'Recovering...' : 'Recovery'}
               </button>
               <span
-                className="text-amber-400 text-sm cursor-help"
+                className="text-amber-300 text-sm cursor-help"
                 title="Looks like Redis bootstrap data was lost. Recovery from metadata is recommended."
                 aria-label="Recovery recommendation info"
               >
@@ -74,13 +75,13 @@ export const MonitorStatus: React.FC<MonitorStatusProps> = ({
             className="bg-theme-button-primary text-theme-primary px-4 py-2 rounded-lg hover:bg-theme-button-primary-hover transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <i className="fas fa-tasks mr-2"></i>
-            Check TUF Task
+            Check TUF task
           </button> */}
         </div>
 
         {bootstrapStatus ? (
-          <div className="p-4 bg-theme-input rounded-lg border border-theme">
-            <h3 className="text-theme-primary font-semibold mb-2">Bootstrap Status</h3>
+          <div className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
+            <h3 className="text-theme-primary font-semibold mb-2">Bootstrap status</h3>
             <div className="space-y-2 text-sm">
               <div>
                 <span className="text-theme-primary opacity-70">Task ID: </span>
@@ -97,22 +98,22 @@ export const MonitorStatus: React.FC<MonitorStatusProps> = ({
                   <div className="text-theme-primary">{bootstrapStatus.result.message}</div>
                   {bootstrapStatus.result.last_update && (
                     <div>
-                      <span className="text-theme-primary opacity-70">Last Update: </span>
+                      <span className="text-theme-primary opacity-70">Last update: </span>
                       <span className="text-theme-primary">
                         {new Date(bootstrapStatus.result.last_update).toLocaleString()}
                       </span>
                     </div>
                   )}
                   {bootstrapStatus.result.error && (
-                    <div className="text-red-500">{bootstrapStatus.result.error}</div>
+                    <div className="text-red-300">{bootstrapStatus.result.error}</div>
                   )}
                 </>
               )}
             </div>
           </div>
         ) : (
-          <div className="p-4 bg-theme-input rounded-lg border border-theme">
-            <h3 className="text-theme-primary font-semibold mb-2">Bootstrap Status</h3>
+          <div className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
+            <h3 className="text-theme-primary font-semibold mb-2">Bootstrap status</h3>
             <div className="text-sm text-theme-primary opacity-70">
               <i className="fas fa-info-circle mr-2"></i>
               Bootstrap has not been started yet. System is available for bootstrap.

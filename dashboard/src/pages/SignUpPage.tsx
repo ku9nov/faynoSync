@@ -54,7 +54,7 @@ export const SignUpPage = () => {
         password: e.password,
         secretKey: e.secretKey,
       });
-      toastSuccess('Signed Up successfully.');
+      toastSuccess('Signed up successfully.');
       navigate('/applications');
       resetForm();
     } catch (e) {
@@ -98,7 +98,7 @@ export const SignUpPage = () => {
                     <AuthInputs
                       name='confirmPassword'
                       type='password'
-                      placeholder='Confirm Password'
+                      placeholder='Confirm password'
                     />
                     <AuthInputs
                       name='secretKey'

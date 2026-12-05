@@ -10,6 +10,7 @@ import '@fontsource/urbanist/500.css';
 import '@fontsource/urbanist/600.css';
 import '@fontsource/urbanist/700.css';
 import '@fontsource/urbanist/800.css';
+import 'react-datepicker/dist/react-datepicker.css';
 import '@/index.css';
 
 const queryClient = new QueryClient();

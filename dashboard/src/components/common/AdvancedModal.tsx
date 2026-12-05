@@ -12,6 +12,7 @@ import {
   FIELD_LABEL,
   MARKDOWN_PREVIEW,
   MODAL_CLOSE,
+  MODAL_FOOTER_STICKY,
   MODAL_HEADER,
   MODAL_OVERLAY,
   MODAL_SURFACE,
@@ -215,7 +216,7 @@ export const AdvancedModal: React.FC<AdvancedModalProps> = ({
             </div>
           )}
 
-          <div className="flex justify-end gap-2">
+          <div className={MODAL_FOOTER_STICKY}>
             <button type="button" onClick={onClose} disabled={isLoading} className={BTN_GHOST}>
               Cancel
             </button>

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { BTN_PRIMARY, FIELD_INPUT } from '@/components/common/ui';
 
 interface MetadataUpdatePanelProps {
   onUpdateMetadata: (roles: string[]) => Promise<void> | void;
@@ -8,7 +9,7 @@ interface MetadataUpdatePanelProps {
 
 export const MetadataUpdatePanel: React.FC<MetadataUpdatePanelProps> = ({
   onUpdateMetadata,
-  title = 'Update Metadata Files',
+  title = 'Update metadata files',
   description = 'After updating the configuration, you need to update the metadata files to apply the changes. Select which roles to update, or leave all unchecked to update all roles (timestamp, targets, snapshot).',
 }) => {
   const [selectedRoles, setSelectedRoles] = useState<{
@@ -69,11 +70,11 @@ export const MetadataUpdatePanel: React.FC<MetadataUpdatePanelProps> = ({
   };
 
   return (
-    <div className="mt-6 p-4 bg-blue-500 bg-opacity-10 border border-blue-500 rounded-lg">
+    <div className="mt-6 p-4 border border-blue-400/45 bg-violet-950/40 rounded-lg">
       <div className="flex items-start mb-4">
-        <i className="fas fa-info-circle text-blue-500 mr-3 mt-0.5 text-xl"></i>
+        <i className="fas fa-info-circle text-blue-300 mr-3 mt-0.5 text-xl"></i>
         <div className="flex-1">
-          <h3 className="text-blue-500 font-semibold mb-2">{title}</h3>
+          <h3 className="text-blue-300 font-semibold mb-2">{title}</h3>
           <p className="text-theme-primary text-sm leading-relaxed mb-3">{description}</p>
         </div>
       </div>
@@ -81,7 +82,7 @@ export const MetadataUpdatePanel: React.FC<MetadataUpdatePanelProps> = ({
       <div className="space-y-4">
         <div>
           <label className="block text-sm font-semibold text-theme-primary mb-3">
-            Select Roles to Update
+            Select roles to update
           </label>
           <div className="flex flex-wrap gap-4 mb-3">
             <label className="flex items-center cursor-pointer">
@@ -89,7 +90,7 @@ export const MetadataUpdatePanel: React.FC<MetadataUpdatePanelProps> = ({
                 type="checkbox"
                 checked={selectedRoles.timestamp}
                 onChange={() => handleRoleToggle('timestamp')}
-                className="mr-2 w-4 h-4 text-blue-500 rounded focus:ring-blue-500"
+                className="mr-2 w-4 h-4 text-blue-300 rounded focus:ring-blue-500"
               />
               <span className="text-theme-primary">Timestamp</span>
             </label>
@@ -98,7 +99,7 @@ export const MetadataUpdatePanel: React.FC<MetadataUpdatePanelProps> = ({
                 type="checkbox"
                 checked={selectedRoles.targets}
                 onChange={() => handleRoleToggle('targets')}
-                className="mr-2 w-4 h-4 text-blue-500 rounded focus:ring-blue-500"
+                className="mr-2 w-4 h-4 text-blue-300 rounded focus:ring-blue-500"
               />
               <span className="text-theme-primary">Targets</span>
             </label>
@@ -107,7 +108,7 @@ export const MetadataUpdatePanel: React.FC<MetadataUpdatePanelProps> = ({
                 type="checkbox"
                 checked={selectedRoles.snapshot}
                 onChange={() => handleRoleToggle('snapshot')}
-                className="mr-2 w-4 h-4 text-blue-500 rounded focus:ring-blue-500"
+                className="mr-2 w-4 h-4 text-blue-300 rounded focus:ring-blue-500"
               />
               <span className="text-theme-primary">Snapshot</span>
             </label>
@@ -115,30 +116,30 @@ export const MetadataUpdatePanel: React.FC<MetadataUpdatePanelProps> = ({
           <div className="flex gap-2 mb-3">
             <button
               onClick={handleUpdateAllRoles}
-              className="text-xs text-blue-500 hover:text-blue-600"
+              className="text-xs text-blue-300 hover:text-blue-200"
             >
-              Select All
+              Select all
             </button>
             <span className="text-theme-primary opacity-50">|</span>
             <button
               onClick={handleClearAllRoles}
-              className="text-xs text-blue-500 hover:text-blue-600"
+              className="text-xs text-blue-300 hover:text-blue-200"
             >
-              Clear All
+              Clear all
             </button>
           </div>
         </div>
 
         <div>
           <label className="block text-sm text-theme-primary mb-2">
-            Custom Role (optional)
+            Custom role (optional)
           </label>
           <input
             type="text"
             value={customRole}
             onChange={(e) => setCustomRole(e.target.value)}
             placeholder="Enter custom role name..."
-            className="w-full bg-theme-input text-theme-primary border border-theme rounded-lg px-4 py-2 text-sm"
+            className={`${FIELD_INPUT} text-sm`}
           />
           <p className="text-xs text-theme-primary opacity-70 mt-1">
             You can specify a custom role name to update
@@ -149,7 +150,7 @@ export const MetadataUpdatePanel: React.FC<MetadataUpdatePanelProps> = ({
           <button
             onClick={handleUpdateMetadata}
             disabled={updatingMetadata}
-            className="bg-green-500 text-white px-6 py-2 rounded-lg hover:bg-green-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className={BTN_PRIMARY}
           >
             {updatingMetadata ? (
               <>
@@ -159,7 +160,7 @@ export const MetadataUpdatePanel: React.FC<MetadataUpdatePanelProps> = ({
             ) : (
               <>
                 <i className="fas fa-sync mr-2"></i>
-                Update Metadata
+                Update metadata
               </>
             )}
           </button>

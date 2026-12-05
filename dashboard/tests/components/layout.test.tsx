@@ -104,11 +104,11 @@ describe('profile', () => {
     const [password, confirm] = passwords();
     await user.type(password, 'short');
     await user.type(confirm, 'other');
-    await user.click(screen.getByRole('button', { name: 'Change Password' }));
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
     expect(screen.getByText('New passwords do not match')).toBeInTheDocument();
     await user.clear(confirm);
     await user.type(confirm, 'short');
-    await user.click(screen.getByRole('button', { name: 'Change Password' }));
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
     expect(screen.getByText('Password must be at least 8 characters long')).toBeInTheDocument();
   });
 
@@ -120,7 +120,7 @@ describe('profile', () => {
     expect(password.value).toMatch(/^[A-Za-z0-9]{32}$/);
     expect(confirm.value).toBe(password.value);
     const generated = password.value;
-    await user.click(screen.getByRole('button', { name: 'Change Password' }));
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
     expect(await screen.findByText('Password changed successfully')).toBeInTheDocument();
     expect(lastCall('POST', '/admin/update').json).toEqual({ id: 'u-1', username: 'admin', password: generated });
   });
@@ -135,10 +135,10 @@ describe('profile', () => {
     await user.click(screen.getByRole('button', { name: 'Copy password' }));
     expect(writeText).toHaveBeenCalledWith(passwords()[0].value);
     expect(await screen.findByText('Password copied to clipboard!')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Change Password' }));
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
     expect(await screen.findByText('locked')).toBeInTheDocument();
     fail = false;
-    await user.click(screen.getByRole('button', { name: 'Change Password' }));
+    await user.click(screen.getByRole('button', { name: 'Change password' }));
     expect(await screen.findByText('Password changed successfully')).toBeInTheDocument();
     expect(passwords()[0]).toHaveValue('');
     vi.advanceTimersByTime(1500);

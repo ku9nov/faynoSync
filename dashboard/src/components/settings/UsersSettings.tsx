@@ -112,8 +112,8 @@ export const UsersSettings: React.FC = () => {
     setModalSelectedIds(validIds);
     
     // Set title based on type
-    const typeTitle = type.charAt(0).toUpperCase() + type.slice(1);
-    setModalTitle(`Allowed ${typeTitle}s`);
+    const typePlural = { app: 'apps', channel: 'channels', platform: 'platforms', arch: 'architectures' }[type];
+    setModalTitle(`Allowed ${typePlural}`);
     
     // Set items based on type
     setModalItems(getAllItemsForType(type));
@@ -433,7 +433,7 @@ export const UsersSettings: React.FC = () => {
             className="bg-theme-button-primary text-theme-primary px-4 py-2 rounded-lg hover:bg-theme-button-primary-hover transition-colors duration-200"
           >
             <i className="fas fa-user-plus mr-2"></i>
-            Create User
+            Create user
           </button>
         </div>
         
@@ -553,6 +553,7 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Apps?.Create || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Apps', 'Create', e.target.checked)}
+                              aria-label={`${user.username}: create apps`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
@@ -561,6 +562,7 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Apps?.Delete || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Apps', 'Delete', e.target.checked)}
+                              aria-label={`${user.username}: delete apps`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
@@ -569,6 +571,7 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Apps?.Edit || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Apps', 'Edit', e.target.checked)}
+                              aria-label={`${user.username}: edit apps`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
@@ -577,6 +580,7 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Apps?.Download || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Apps', 'Download', e.target.checked)}
+                              aria-label={`${user.username}: download apps`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
@@ -585,11 +589,13 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Apps?.Upload || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Apps', 'Upload', e.target.checked)}
+                              aria-label={`${user.username}: upload apps`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
                           <td className="px-2 py-1 text-center table-cell">
                             <button 
+                              aria-label={`${user.username}: allowed apps`}
                               onClick={() => openAllowedModal(user.id, 'app', modifiedPermissions[user.id]?.permissions?.Apps?.Allowed || [])}
                               className="flex items-center justify-center text-theme-primary hover:text-theme-button-primary"
                             >
@@ -603,6 +609,7 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Channels?.Create || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Channels', 'Create', e.target.checked)}
+                              aria-label={`${user.username}: create channels`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
@@ -611,6 +618,7 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Channels?.Delete || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Channels', 'Delete', e.target.checked)}
+                              aria-label={`${user.username}: delete channels`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
@@ -619,11 +627,13 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Channels?.Edit || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Channels', 'Edit', e.target.checked)}
+                              aria-label={`${user.username}: edit channels`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
                           <td className="px-2 py-1 text-center table-cell">
                             <button 
+                              aria-label={`${user.username}: allowed channels`}
                               onClick={() => openAllowedModal(user.id, 'channel', modifiedPermissions[user.id]?.permissions?.Channels?.Allowed || [])}
                               className="flex items-center justify-center text-theme-primary hover:text-theme-button-primary"
                             >
@@ -637,6 +647,7 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Platforms?.Create || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Platforms', 'Create', e.target.checked)}
+                              aria-label={`${user.username}: create platforms`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
@@ -645,6 +656,7 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Platforms?.Delete || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Platforms', 'Delete', e.target.checked)}
+                              aria-label={`${user.username}: delete platforms`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
@@ -653,11 +665,13 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Platforms?.Edit || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Platforms', 'Edit', e.target.checked)}
+                              aria-label={`${user.username}: edit platforms`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
                           <td className="px-2 py-1 text-center table-cell">
                             <button 
+                              aria-label={`${user.username}: allowed platforms`}
                               onClick={() => openAllowedModal(
                                 user.id, 
                                 'platform', 
@@ -675,6 +689,7 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Archs?.Create || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Archs', 'Create', e.target.checked)}
+                              aria-label={`${user.username}: create architectures`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
@@ -683,6 +698,7 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Archs?.Delete || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Archs', 'Delete', e.target.checked)}
+                              aria-label={`${user.username}: delete architectures`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
@@ -691,11 +707,13 @@ export const UsersSettings: React.FC = () => {
                               type="checkbox" 
                               checked={modifiedPermissions[user.id]?.permissions?.Archs?.Edit || false}
                               onChange={(e) => handlePermissionChange(user.id, 'Archs', 'Edit', e.target.checked)}
+                              aria-label={`${user.username}: edit architectures`}
                               className="users-settings-checkbox w-4 h-4"
                             />
                           </td>
                           <td className="px-2 py-1 text-center table-cell">
                             <button 
+                              aria-label={`${user.username}: allowed architectures`}
                               onClick={() => openAllowedModal(user.id, 'arch', modifiedPermissions[user.id]?.permissions?.Archs?.Allowed || [])}
                               className="flex items-center justify-center text-theme-primary hover:text-theme-button-primary"
                             >

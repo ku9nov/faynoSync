@@ -3,6 +3,7 @@
 @import './styles/cards.css';
 @import './styles/sidebar.css';
 @import './styles/header.css';
+@import './styles/datepicker.css';
 @import 'tailwindcss/base';
 @import 'tailwindcss/components';
 @import 'tailwindcss/utilities';

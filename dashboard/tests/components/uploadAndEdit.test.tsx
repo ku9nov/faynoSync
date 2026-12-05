@@ -71,6 +71,11 @@ describe('UploadModal', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
+  it('preselects the app it was opened from', async () => {
+    renderWithProviders(<UploadModal onClose={vi.fn()} initialAppName="alpha" />);
+    expect(await screen.findByRole('combobox', { name: 'App name' })).toHaveTextContent('alpha');
+  });
+
   const fillTauriUpload = async (user: UserEvent) => {
     await pick(user, 'App name', 'alpha');
     await user.type(screen.getByPlaceholderText('e.g., 0.0.1.0'), '1.0.0');
