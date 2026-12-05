@@ -61,7 +61,7 @@ describe('statistics page', () => {
     expect(await screen.findByText('Total requests')).toBeInTheDocument();
     expect(statValue('Total requests')).toBe('12,345');
     expect(screen.getByText('12,345 requests in view')).toBeInTheDocument();
-    expect(screen.getByText(/counted under both latest and outdated/)).toBeInTheDocument();
+    expect(screen.getByText(/each client counts once/)).toBeInTheDocument();
     expect(statValue('Unique clients')).toBe('100');
     expect(statValue('Latest version users')).toBe('70');
     expect(statValue('Outdated clients')).toBe('30');
@@ -188,7 +188,7 @@ describe('statistics page', () => {
     renderPage();
     expect((await screen.findAllByText('Single day snapshot')).length).toBe(4);
     expect(screen.getByText('4,321')).toBeInTheDocument();
-    expect(screen.queryByText(/counted under both latest and outdated/)).toBeNull();
+    expect(screen.queryByText(/each client counts once/)).toBeNull();
     expect(screen.getByText('77')).toBeInTheDocument();
   });
 

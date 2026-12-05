@@ -595,8 +595,8 @@ export const StatisticsPage = () => {
 
           {isRange && (
             <p className="text-theme-secondary text-xs mb-4 sm:mb-8">
-              Counts cover the whole period: a client that upgraded during it is counted under both latest and outdated,
-              and under every version it ran.
+              Over a period each client counts once, at its last known version and channel, so daily client counts do not
+              add up to these totals.
             </p>
           )}
 

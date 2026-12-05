@@ -18,13 +18,13 @@ const (
 	day3 = "2026-01-03"
 )
 
-// state is "latest", "outdated", or "" when checkVersion could not tell which.
+// state is "latest", "outdated", or "" when checkVersion could not tell which. app and platform default to "a" and "linux".
 type telemetryCheck struct {
-	app, day, device, version, channel, state string
+	app, day, device, version, channel, platform, state string
 }
 
-// Writes the keys trackClientTelemetry writes, for a chosen day. One check per device per day,
-// because tracking keeps only a device's last state within a day.
+// Writes the keys trackClientTelemetry writes, for a chosen day. Tracking keeps only a device's last
+// version, channel and state within a day, so tests seed at most one of each per device per day.
 func seedTelemetry(t *testing.T, mr *miniredis.Miniredis, checks ...telemetryCheck) {
 	t.Helper()
 	must := func(_ int, err error) { require.NoError(t, err) }
@@ -33,12 +33,16 @@ func seedTelemetry(t *testing.T, mr *miniredis.Miniredis, checks ...telemetryChe
 		if app == "" {
 			app = "a"
 		}
+		platform := c.platform
+		if platform == "" {
+			platform = "linux"
+		}
 		base := fmt.Sprintf("stats:o:%s", app)
 		must(mr.Incr(fmt.Sprintf("%s:requests:%s", base, c.day), 1))
 		must(mr.SAdd(fmt.Sprintf("%s:unique_clients:%s", base, c.day), c.device))
 		must(mr.SAdd(base+":known_channels", c.channel))
 		must(mr.SAdd(fmt.Sprintf("%s:channels:%s:%s", base, c.day, c.channel), c.device))
-		must(mr.SAdd(fmt.Sprintf("%s:platforms:%s:linux", base, c.day), c.device))
+		must(mr.SAdd(fmt.Sprintf("%s:platforms:%s:%s", base, c.day, platform), c.device))
 		must(mr.SAdd(fmt.Sprintf("%s:architectures:%s:x64", base, c.day), c.device))
 		must(mr.SAdd(base+":known_versions", c.version))
 		must(mr.SAdd(fmt.Sprintf("%s:version_usage:%s:%s", base, c.day, c.version), c.device))
@@ -51,8 +55,13 @@ func seedTelemetry(t *testing.T, mr *miniredis.Miniredis, checks ...telemetryChe
 	}
 }
 
+func runTelemetry(t *testing.T, mr *miniredis.Miniredis, days []string) TelemetryResponse {
+	t.Helper()
+	return runTelemetryFiltered(t, mr, days, nil, nil)
+}
+
 // Runs the script and the merge the way GetTelemetry does for "all apps".
-func runTelemetry(t *testing.T, mr *miniredis.Miniredis, days []string, channels ...string) TelemetryResponse {
+func runTelemetryFiltered(t *testing.T, mr *miniredis.Miniredis, days, channels, platforms []string) TelemetryResponse {
 	t.Helper()
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
@@ -62,7 +71,7 @@ func runTelemetry(t *testing.T, mr *miniredis.Miniredis, days []string, channels
 		return string(b)
 	}
 	raw, err := telemetryScript.Run(context.Background(), rdb, nil,
-		"o", enc(days), "*", enc(cleanEmptyStrings(channels)), enc(cleanEmptyStrings(nil)), enc(cleanEmptyStrings(nil)), "false",
+		"o", enc(days), "*", enc(cleanEmptyStrings(channels)), enc(cleanEmptyStrings(platforms)), enc(cleanEmptyStrings(nil)), "false",
 	).Result()
 	require.NoError(t, err)
 	var parsed map[string]interface{}
@@ -194,7 +203,7 @@ func TestTelemetryPeriod_ChannelFilterUsesLastChannel(t *testing.T) {
 		telemetryCheck{day: day2, device: "b", version: "1.1.0", channel: "stable", state: "latest"},
 	)
 
-	r := runTelemetry(t, mr, []string{day1, day2}, "stable")
+	r := runTelemetryFiltered(t, mr, []string{day1, day2}, []string{"stable"}, nil)
 
 	// a moved to beta, so the period counts only b under stable.
 	assert.EqualValues(t, 1, r.Summary.UniqueClients)
@@ -250,4 +259,46 @@ func TestTelemetryPeriod_AllAppsKeepsEachAppsVersion(t *testing.T) {
 	r := runTelemetry(t, mr, []string{day1, day2})
 
 	assert.Equal(t, map[string]int64{"1.0.0": 1, "2.0.0": 1}, versionCounts(r))
+}
+
+func TestTelemetryPeriod_DateOrderDoesNotChangeLastState(t *testing.T) {
+	mr := miniredis.RunT(t)
+	seedTelemetry(t, mr, upgradePeriod...)
+
+	r := runTelemetry(t, mr, []string{day3, day1, day2})
+
+	assert.EqualValues(t, 3, r.Summary.ClientsUsingLatestVersion)
+	assert.EqualValues(t, 0, r.Summary.ClientsOutdated)
+	assert.Equal(t, map[string]int64{"1.1.0": 3}, versionCounts(r))
+}
+
+func TestTelemetryPeriod_SameDayPlatformsCountUnderEach(t *testing.T) {
+	mr := miniredis.RunT(t)
+	// Tracking does not clear a device's platform within a day, so one day can hold two.
+	seedTelemetry(t, mr,
+		telemetryCheck{day: day1, device: "a", version: "1.0.0", channel: "stable", platform: "linux", state: "latest"},
+		telemetryCheck{day: day1, device: "a", version: "1.0.0", channel: "stable", platform: "darwin", state: "latest"},
+	)
+
+	r := runTelemetry(t, mr, []string{day1, day2})
+	assert.EqualValues(t, 1, r.Summary.UniqueClients)
+	assert.Equal(t, map[string]int64{"linux": 1, "darwin": 1}, platformCounts(r))
+
+	r = runTelemetryFiltered(t, mr, []string{day1, day2}, nil, []string{"darwin"})
+	assert.EqualValues(t, 1, r.Summary.UniqueClients)
+	assert.Equal(t, map[string]int64{"darwin": 1}, platformCounts(r))
+}
+
+func TestTelemetryPeriod_PlatformChangeCountsLastPlatform(t *testing.T) {
+	mr := miniredis.RunT(t)
+	seedTelemetry(t, mr,
+		telemetryCheck{day: day1, device: "a", version: "1.0.0", channel: "stable", platform: "linux", state: "latest"},
+		telemetryCheck{day: day2, device: "a", version: "1.0.0", channel: "stable", platform: "darwin", state: "latest"},
+	)
+
+	r := runTelemetry(t, mr, []string{day1, day2})
+	assert.Equal(t, map[string]int64{"darwin": 1}, platformCounts(r))
+
+	r = runTelemetryFiltered(t, mr, []string{day1, day2}, nil, []string{"linux"})
+	assert.EqualValues(t, 0, r.Summary.UniqueClients)
 }

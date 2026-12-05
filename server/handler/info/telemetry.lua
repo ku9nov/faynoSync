@@ -33,6 +33,9 @@ debug_log('debug:input_params', cjson.encode({
     filter_architectures = filter_architectures
 }))
 
+-- Oldest day first, so the last day a device was seen sets its period-level state.
+table.sort(date_range)
+
 -- Initialize result structure
 local result = {
     total_requests = 0,
@@ -180,7 +183,7 @@ local function get_filtered_clients(admin, app, date, filter_channels, filter_pl
     if (not filter_channels or type(filter_channels) ~= "table" or next(filter_channels) == nil) and 
        (not filter_platforms or type(filter_platforms) ~= "table" or next(filter_platforms) == nil) and 
        (not filter_architectures or type(filter_architectures) ~= "table" or next(filter_architectures) == nil) then
-        return all_clients
+        return all_clients, all_clients
     end
     
     -- Check each client against filters
@@ -237,18 +240,83 @@ local function get_filtered_clients(admin, app, date, filter_channels, filter_pl
         end
     end
     
-    return filtered_clients
+    return filtered_clients, all_clients
 end
 
--- Aggregation sets for period-level deduplication
-local period_unique_clients = {}
-local period_latest_clients = {}
-local period_outdated_clients = {}
 local daily_stats_map = {}
+-- Running unions per breakdown; they only feed the debug logs below, so they are built in debug mode only.
 local version_client_sets = {}
 local platform_client_sets = {}
 local arch_client_sets = {}
 local channel_client_sets = {}
+
+-- Per app: the devices seen in the period, and for each field (version, channel, platform, arch, status)
+-- the value from the last day a device reported it. Flat tables keyed by device ID, so a later day only
+-- overwrites entries. extra holds further values from that same day, which only platform and arch can have,
+-- because tracking does not clear them within a day. Keyed by app, because one device ID can report to
+-- several apps.
+local app_periods = {}
+
+local function new_field()
+    return {value = {}, date = {}, extra = {}}
+end
+
+local function period_for(app)
+    local period = app_periods[app]
+    if not period then
+        period = {
+            seen = {},
+            version = new_field(),
+            channel = new_field(),
+            platform = new_field(),
+            arch = new_field(),
+            status = new_field()
+        }
+        app_periods[app] = period
+    end
+    return period
+end
+
+-- Dates run oldest first, so a later day replaces what an earlier day left.
+local function remember(field, client_ids, value, date)
+    local values, dates, extras = field.value, field.date, field.extra
+    for _, client_id in ipairs(client_ids) do
+        if dates[client_id] ~= date then
+            values[client_id] = value
+            dates[client_id] = date
+            extras[client_id] = nil
+        elseif values[client_id] ~= value then
+            local more = extras[client_id]
+            if not more then
+                more = {}
+                extras[client_id] = more
+            end
+            more[value] = true
+        end
+    end
+end
+
+local function last_matches(filter, field, client_id)
+    if type(filter) ~= "table" or next(filter) == nil then
+        return true
+    end
+    local value = field.value[client_id]
+    if value == nil then
+        return false
+    end
+    if in_array(filter, value) then
+        return true
+    end
+    local more = field.extra[client_id]
+    if more then
+        for other, _ in pairs(more) do
+            if in_array(filter, other) then
+                return true
+            end
+        end
+    end
+    return false
+end
 
 -- Process each app
 for _, app in ipairs(apps) do
@@ -269,7 +337,11 @@ for _, app in ipairs(apps) do
         }))
         
         -- Get filtered clients for this date
-        local filtered_clients = get_filtered_clients(admin, app, date, filter_channels, filter_platforms, filter_architectures)
+        local filtered_clients, day_clients = get_filtered_clients(admin, app, date, filter_channels, filter_platforms, filter_architectures)
+        local period = period_for(app)
+        for client_id, _ in pairs(day_clients) do
+            period.seen[client_id] = true
+        end
         
         -- Get total requests
         local requests_key = base_pattern .. ":requests:" .. date
@@ -289,12 +361,12 @@ for _, app in ipairs(apps) do
         
         -- Count filtered unique clients
         local filtered_unique_count = count_set_items(filtered_clients)
-        merge_sets(period_unique_clients, filtered_clients)
         merge_sets(daily_stats_map[date].unique_clients, filtered_clients)
         
         -- Count filtered latest version clients
         local latest_key = base_pattern .. ":clients_using_latest_version:" .. date
         local latest_clients = redis.call('SMEMBERS', latest_key)
+        remember(period.status, latest_clients, 'latest', date)
         local latest_clients_for_scope = {}
         for _, client_id in ipairs(latest_clients) do
             if filtered_clients[client_id] then
@@ -302,12 +374,12 @@ for _, app in ipairs(apps) do
             end
         end
         local filtered_latest_count = count_set_items(latest_clients_for_scope)
-        merge_sets(period_latest_clients, latest_clients_for_scope)
         merge_sets(daily_stats_map[date].clients_using_latest_version, latest_clients_for_scope)
         
         -- Count filtered outdated clients
         local outdated_key = base_pattern .. ":clients_outdated:" .. date
         local outdated_clients = redis.call('SMEMBERS', outdated_key)
+        remember(period.status, outdated_clients, 'outdated', date)
         local outdated_clients_for_scope = {}
         for _, client_id in ipairs(outdated_clients) do
             if filtered_clients[client_id] then
@@ -315,7 +387,6 @@ for _, app in ipairs(apps) do
             end
         end
         local filtered_outdated_count = count_set_items(outdated_clients_for_scope)
-        merge_sets(period_outdated_clients, outdated_clients_for_scope)
         merge_sets(daily_stats_map[date].clients_outdated, outdated_clients_for_scope)
 
         -- Debug: Log daily stats before update
@@ -340,16 +411,19 @@ for _, app in ipairs(apps) do
         for _, version in ipairs(result.versions.known_versions) do
             local version_key = base_pattern .. ":version_usage:" .. date .. ":" .. version
             local version_clients = redis.call('SMEMBERS', version_key)
-            local version_set = ensure_nested_set(version_client_sets, version)
-            for _, client_id in ipairs(version_clients) do
-                if filtered_clients[client_id] then
-                    version_set[client_id] = true
+            remember(period.version, version_clients, version, date)
+            if debug_mode then
+                local version_set = ensure_nested_set(version_client_sets, version)
+                for _, client_id in ipairs(version_clients) do
+                    if filtered_clients[client_id] then
+                        version_set[client_id] = true
+                    end
                 end
-            end
-            local filtered_version_count = count_set_items(version_set)
-            if filtered_version_count > 0 then
-                -- Debug: Log version usage for this date
-                debug_log('debug:version_usage_' .. app .. '_' .. date .. '_' .. version, tostring(filtered_version_count))
+                local filtered_version_count = count_set_items(version_set)
+                if filtered_version_count > 0 then
+                    -- Debug: Log version usage for this date
+                    debug_log('debug:version_usage_' .. app .. '_' .. date .. '_' .. version, tostring(filtered_version_count))
+                end
             end
         end
         
@@ -358,8 +432,10 @@ for _, app in ipairs(apps) do
         local platform_keys = redis.call('KEYS', platform_pattern)
         for _, key in ipairs(platform_keys) do
             local platform = string.match(key, ":([^:]+)$")
-            if in_array(filter_platforms, platform) then
-                local platform_clients = redis.call('SMEMBERS', key)
+            local platform_clients = redis.call('SMEMBERS', key)
+            -- Recorded before the filter check: a filter matches a device's last platform, not any day's.
+            remember(period.platform, platform_clients, platform, date)
+            if debug_mode and in_array(filter_platforms, platform) then
                 local platform_set = ensure_nested_set(platform_client_sets, platform)
                 for _, client_id in ipairs(platform_clients) do
                     if filtered_clients[client_id] then
@@ -379,8 +455,10 @@ for _, app in ipairs(apps) do
         local arch_keys = redis.call('KEYS', arch_pattern)
         for _, key in ipairs(arch_keys) do
             local arch = string.match(key, ":([^:]+)$")
-            if in_array(filter_architectures, arch) then
-                local arch_clients = redis.call('SMEMBERS', key)
+            local arch_clients = redis.call('SMEMBERS', key)
+            -- Recorded before the filter check: a filter matches a device's last arch, not any day's.
+            remember(period.arch, arch_clients, arch, date)
+            if debug_mode and in_array(filter_architectures, arch) then
                 local arch_set = ensure_nested_set(arch_client_sets, arch)
                 for _, client_id in ipairs(arch_clients) do
                     if filtered_clients[client_id] then
@@ -400,8 +478,10 @@ for _, app in ipairs(apps) do
         local channel_keys = redis.call('KEYS', channel_pattern)
         for _, key in ipairs(channel_keys) do
             local channel = string.match(key, ":([^:]+)$")
-            if in_array(filter_channels, channel) then
-                local channel_clients = redis.call('SMEMBERS', key)
+            local channel_clients = redis.call('SMEMBERS', key)
+            -- Recorded before the filter check: a filter matches a device's last channel, not any day's.
+            remember(period.channel, channel_clients, channel, date)
+            if debug_mode and in_array(filter_channels, channel) then
                 local channel_set = ensure_nested_set(channel_client_sets, channel)
                 for _, client_id in ipairs(channel_clients) do
                     if filtered_clients[client_id] then
@@ -418,10 +498,52 @@ for _, app in ipairs(apps) do
     end
 end
 
--- Build final period-level unique counters
+-- Period totals take each device once, at its last known state, so latest + outdated and every
+-- breakdown add up to unique_clients. Filters match that last state too.
+local period_unique_clients = {}
+local version_counts = {}
+local platform_counts = {}
+local arch_counts = {}
+local channel_counts = {}
+
+local status_counts = {}
+
+local function bump(counts, field, client_id, filter)
+    local value = field.value[client_id]
+    if value == nil then
+        return
+    end
+    if in_array(filter, value) then
+        counts[value] = (counts[value] or 0) + 1
+    end
+    local more = field.extra[client_id]
+    if more then
+        for other, _ in pairs(more) do
+            if in_array(filter, other) then
+                counts[other] = (counts[other] or 0) + 1
+            end
+        end
+    end
+end
+
+for _, period in pairs(app_periods) do
+    for client_id, _ in pairs(period.seen) do
+        if last_matches(filter_channels, period.channel, client_id) and
+           last_matches(filter_platforms, period.platform, client_id) and
+           last_matches(filter_architectures, period.arch, client_id) then
+            period_unique_clients[client_id] = true
+            bump(status_counts, period.status, client_id, {})
+            bump(version_counts, period.version, client_id, {})
+            bump(platform_counts, period.platform, client_id, filter_platforms)
+            bump(arch_counts, period.arch, client_id, filter_architectures)
+            bump(channel_counts, period.channel, client_id, filter_channels)
+        end
+    end
+end
+
+result.clients_using_latest_version = status_counts['latest'] or 0
+result.clients_outdated = status_counts['outdated'] or 0
 result.unique_clients = count_set_items(period_unique_clients)
-result.clients_using_latest_version = count_set_items(period_latest_clients)
-result.clients_outdated = count_set_items(period_outdated_clients)
 
 -- Build daily stats with per-day deduplicated clients
 for date, daily in pairs(daily_stats_map) do
@@ -434,43 +556,27 @@ for date, daily in pairs(daily_stats_map) do
     })
 end
 
--- Rebuild version usage with period-level deduplicated clients
 result.versions.usage = {}
 for _, version in ipairs(result.versions.known_versions) do
-    local version_set = version_client_sets[version]
-    if version_set then
-        local version_count = count_set_items(version_set)
-        if version_count > 0 then
-            table.insert(result.versions.usage, {version = version, client_count = version_count})
-        end
+    local version_count = version_counts[version]
+    if version_count then
+        table.insert(result.versions.usage, {version = version, client_count = version_count})
     end
 end
 
--- Rebuild platform usage with period-level deduplicated clients
 result.platforms = {}
-for platform, platform_set in pairs(platform_client_sets) do
-    local platform_count = count_set_items(platform_set)
-    if platform_count > 0 then
-        table.insert(result.platforms, {platform = platform, client_count = platform_count})
-    end
+for platform, platform_count in pairs(platform_counts) do
+    table.insert(result.platforms, {platform = platform, client_count = platform_count})
 end
 
--- Rebuild architecture usage with period-level deduplicated clients
 result.architectures = {}
-for arch, arch_set in pairs(arch_client_sets) do
-    local arch_count = count_set_items(arch_set)
-    if arch_count > 0 then
-        table.insert(result.architectures, {arch = arch, client_count = arch_count})
-    end
+for arch, arch_count in pairs(arch_counts) do
+    table.insert(result.architectures, {arch = arch, client_count = arch_count})
 end
 
--- Rebuild channel usage with period-level deduplicated clients
 result.channels = {}
-for channel, channel_set in pairs(channel_client_sets) do
-    local channel_count = count_set_items(channel_set)
-    if channel_count > 0 then
-        table.insert(result.channels, {channel = channel, client_count = channel_count})
-    end
+for channel, channel_count in pairs(channel_counts) do
+    table.insert(result.channels, {channel = channel, client_count = channel_count})
 end
 
 -- Sort daily stats by date
