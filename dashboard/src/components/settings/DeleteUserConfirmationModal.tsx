@@ -46,7 +46,7 @@ export const DeleteUserConfirmationModal: React.FC<DeleteUserConfirmationModalPr
     }
   };
 
-  const backdropProps = useBackdropClose(onClose);
+  const backdropProps = useBackdropClose(onClose, isOpen);
 
   if (!isOpen) return null;
 
@@ -56,7 +56,7 @@ export const DeleteUserConfirmationModal: React.FC<DeleteUserConfirmationModalPr
       <div className={`${MODAL_OVERLAY} z-[10000] min-h-screen overflow-y-auto p-4`} {...backdropProps}>
         <div className={`${MODAL_SURFACE} w-full max-w-md max-h-[90vh]`}>
           <div className={MODAL_HEADER}>
-            <h2 className={MODAL_TITLE}>Delete user</h2>
+            <h2 id={backdropProps['aria-labelledby']} className={MODAL_TITLE}>Delete user</h2>
             <button onClick={onClose} className={MODAL_CLOSE} aria-label="Close">
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />

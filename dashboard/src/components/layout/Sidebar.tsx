@@ -60,7 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             >
               <img
                 src={`${import.meta.env.BASE_URL}banner-small.png`}
-                alt="FaynoSync Logo"
+                alt="FaynoSync logo"
                 className="w-full h-[80px] object-contain rounded-lg"
               />
             </div>
@@ -143,7 +143,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
             >
               <img
                 src={`${import.meta.env.BASE_URL}banner-small.png`}
-                alt="FaynoSync Logo"
+                alt="FaynoSync logo"
                 className="w-full h-[80px] object-contain rounded-lg"
               />
             </div>

@@ -75,7 +75,7 @@ describe('create application', () => {
     const { user } = renderList();
     await screen.findByRole('heading', { level: 3, name: 'alpha' });
     await user.click(screen.getByRole('button', { name: 'Create app' }));
-    expect(screen.getByRole('heading', { name: 'Create Application' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Create application' })).toBeInTheDocument();
 
     await user.type(screen.getByPlaceholderText('Enter app name'), 'gamma');
     await user.type(screen.getByPlaceholderText('Enter app description'), 'Third');
@@ -84,7 +84,7 @@ describe('create application', () => {
     const listCallsBefore = callsTo('GET', '/app/list').length;
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Create Application' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Create application' })).toBeNull());
     expect(lastCall('POST', '/app/create').form).toEqual({
       data: { app: 'gamma', description: 'Third', tuf: 'true', reports: 'false', cdn: 'true' },
     });
@@ -102,7 +102,7 @@ describe('create application', () => {
     expect(await screen.findByText('app exists')).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 50));
     expect(callsTo('GET', '/app/list')).toHaveLength(listCallsBefore);
-    expect(screen.getByRole('heading', { name: 'Create Application' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Create application' })).toBeInTheDocument();
   });
 
   it('private apps get a download mode and never a CDN', async () => {
@@ -155,7 +155,7 @@ describe('create application', () => {
     expect(await screen.findByText('app already exists')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Show details' }));
     expect(screen.getByText('duplicate key')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Create Application' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Create application' })).toBeInTheDocument();
   });
 });
 
@@ -177,7 +177,7 @@ describe('edit application', () => {
     await user.click(screen.getByRole('radio', { name: /Unlisted/ }));
     await user.click(screen.getByRole('button', { name: 'Update' }));
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit Application' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit application' })).toBeNull());
     expect(lastCall('POST', '/app/update').form?.data).toEqual({
       id: 'app-2',
       app: 'beta',
@@ -197,7 +197,7 @@ describe('edit application', () => {
     await user.click(within(appCard('alpha')).getByTitle('Edit app'));
     await user.click(screen.getByRole('button', { name: 'Update' }));
     expect(await screen.findByText('forbidden')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Edit Application' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Edit application' })).toBeInTheDocument();
   });
 });
 

@@ -21,8 +21,8 @@ export const EditArchitectureModal: React.FC<EditArchitectureModalProps> = ({
 
   return (
     <EditModal
-      title="Edit Architecture"
-      label="Rename Architecture"
+      title="Edit architecture"
+      label="Rename architecture"
       initialName={archName}
       onClose={onClose}
       onUpdate={handleUpdate}

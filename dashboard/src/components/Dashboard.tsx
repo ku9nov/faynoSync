@@ -865,7 +865,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <line x1="18" y1="6" x2="6" y2="18"></line>
                 <line x1="6" y1="6" x2="18" y2="18"></line>
               </svg>
-              Reset Filters
+              Reset filters
             </button>
           )}
           </div>
@@ -923,7 +923,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   }
                 }}
               >
-                <div className={`flex items-center mb-4 min-w-0 w-full ${selectionMode ? 'justify-start' : 'justify-end'}`}>
+                <div className="flex items-start justify-between gap-3 min-w-0 w-full">
+                  <h3
+                    className="min-w-0 break-all text-2xl font-extrabold tracking-tight text-theme-primary"
+                    title={`Version ${app.Version}`}
+                  >
+                    {app.Version}
+                  </h3>
                   <div className="flex gap-2 flex-shrink-0 items-center">
                     {selectionMode ? (
                       <label
@@ -950,12 +956,6 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                 </div>
                 <div className="sharedCardContent relative flex w-full min-w-0 flex-col">
-                  <h3
-                    className="text-2xl font-extrabold tracking-tight text-theme-primary"
-                    title={`Version ${app.Version}`}
-                  >
-                    {app.Version}
-                  </h3>
                   <p className="mt-1 mb-6 text-sm text-white/70">
                     <span className="mr-2 inline-flex items-center rounded-full border border-purple-300/45 bg-purple-500/30 px-2 py-0.5 text-xs font-semibold text-purple-100">
                       {app.Channel}
@@ -1318,11 +1318,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 )}
               </div>
               <div className="ml-4 flex-1 min-w-0 min-h-12 flex flex-col justify-center">
-                <h3 
-                  className="text-xl font-semibold truncate max-w-[200px] overflow-hidden sharedCardTitle" 
+                <h3
+                  className="text-xl font-semibold sharedCardTitle"
                   title={app.AppName}
                 >
-                  {app.AppName}
+                  <button type="button" className="line-clamp-2 break-words rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300">
+                    {app.AppName}
+                  </button>
                 </h3>
                 {(app.Tuf || app.Reports || app.CdnEdge) && (
                   <div className="mt-1 flex items-center gap-1 flex-wrap">
@@ -1383,7 +1385,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
                 )}
               </div>
-              <div className="flex items-center h-12 gap-2 flex-shrink-0 ml-auto">
+              <div className="flex items-center h-12 gap-2 flex-shrink-0 ml-auto pl-2">
                 <button
                   onClick={(e) => {
                     e.stopPropagation();

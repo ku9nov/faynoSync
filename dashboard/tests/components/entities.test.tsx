@@ -19,11 +19,11 @@ const simpleEntities = [
     api: 'channel',
     field: 'channel',
     existing: ['stable', 'nightly'],
-    createButton: 'Create Channel',
-    createTitle: 'Create Channel',
-    createLabel: 'Channel Name',
-    editTitle: 'Edit Channel',
-    editLabel: 'Rename Channel',
+    createButton: 'Create channel',
+    createTitle: 'Create channel',
+    createLabel: 'Channel name',
+    editTitle: 'Edit channel',
+    editLabel: 'Rename channel',
     deleteTitle: 'Delete channel',
     deletePlaceholder: 'Enter channel name',
     empty: () => (db.channels = []),
@@ -37,11 +37,11 @@ const simpleEntities = [
     api: 'arch',
     field: 'arch',
     existing: ['amd64', 'arm64'],
-    createButton: 'Create Architecture',
-    createTitle: 'Create Architecture',
-    createLabel: 'Architecture Name',
-    editTitle: 'Edit Architecture',
-    editLabel: 'Rename Architecture',
+    createButton: 'Create architecture',
+    createTitle: 'Create architecture',
+    createLabel: 'Architecture name',
+    editTitle: 'Edit architecture',
+    editLabel: 'Rename architecture',
     deleteTitle: 'Delete architecture',
     deletePlaceholder: 'Enter architecture name',
     empty: () => (db.archs = []),
@@ -170,7 +170,7 @@ describe('platforms page', () => {
     server.use(route('post', '/platform/create', () => HttpResponse.json({})));
     const { user } = renderPage();
     await screen.findByRole('heading', { name: 'linux' });
-    await user.click(screen.getAllByRole('button', { name: 'Create Platform' })[0]);
+    await user.click(screen.getAllByRole('button', { name: 'Create platform' })[0]);
     expect(screen.getByRole('button', { name: 'Create' })).toBeDisabled();
     await user.type(screen.getByLabelText('Platform name'), ' macos ');
     await user.click(screen.getByRole('button', { name: 'Expand updaters' }));
@@ -217,7 +217,7 @@ describe('platforms page', () => {
     server.use(route('post', '/platform/create', () => HttpResponse.json({ error: 'platform already exists' }, { status: 409 })));
     const { user } = renderPage();
     await screen.findByRole('heading', { name: 'linux' });
-    await user.click(screen.getAllByRole('button', { name: 'Create Platform' })[0]);
+    await user.click(screen.getAllByRole('button', { name: 'Create platform' })[0]);
     await user.type(screen.getByLabelText('Platform name'), 'linux');
     await user.click(screen.getByRole('button', { name: 'Create' }));
     expect(await screen.findByText('platform already exists')).toBeInTheDocument();

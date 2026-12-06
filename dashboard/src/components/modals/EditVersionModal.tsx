@@ -24,6 +24,7 @@ import {
   FIELD_INPUT,
   FIELD_LABEL,
   MARKDOWN_PREVIEW,
+  MODAL_FOOTER_STICKY,
   NOTE_WARNING,
   ROW,
   ROW_META,
@@ -1051,7 +1052,7 @@ export const EditVersionModal: React.FC<EditVersionModalProps> = ({
           <p className={SECTION}>Staged rollout</p>
           <RolloutSlider value={rollout} channel={channel} onChange={setRollout} />
 
-          <div className="mt-8 flex justify-end gap-2">
+          <div className={`mt-8 ${MODAL_FOOTER_STICKY}`}>
             <button
               type="button"
               onClick={onClose}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { TufHistoryEntry } from '@/components/settings/tuf/types';
+import { useBackdropClose } from '@/hooks/useBackdropClose';
 
 interface HistoryProps {
   selectedApp: string | null;
@@ -17,6 +18,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
   const [showHistory, setShowHistory] = useState(false);
   const [selectedResultEntry, setSelectedResultEntry] = useState<TufHistoryEntry | null>(null);
   const autoCheckedTaskIdsRef = React.useRef<Set<string>>(new Set());
+  const resultBackdropProps = useBackdropClose(() => setSelectedResultEntry(null), selectedResultEntry !== null);
 
   // Auto-open history when app is selected
   React.useEffect(() => {
@@ -83,15 +85,12 @@ export const HistoryTable: React.FC<HistoryProps> = ({
     return (
       <div
         className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4"
-        onClick={() => setSelectedResultEntry(null)}
+        {...resultBackdropProps}
       >
-        <div
-          className="bg-theme-card border border-theme-card-hover rounded-lg w-full max-w-3xl max-h-[85vh] overflow-hidden"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <div className="flex items-center justify-between px-4 py-3 border-b border-theme-card-hover">
+        <div className="bg-theme-card border border-white/15 rounded-lg w-full max-w-3xl max-h-[85vh] overflow-hidden">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-white/15">
             <div>
-              <h3 className="text-theme-primary font-bold">Task Result</h3>
+              <h3 id={resultBackdropProps['aria-labelledby']} className="text-theme-primary font-bold">Task result</h3>
               <div className="text-xs text-theme-primary opacity-70 mt-1">
                 {selectedResultEntry.operation} - {selectedResultEntry.taskId || 'No task ID'}
               </div>
@@ -105,7 +104,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
             </button>
           </div>
           <div className="p-4 overflow-auto max-h-[calc(85vh-76px)]">
-            <pre className="text-xs text-theme-primary whitespace-pre-wrap break-words font-mono bg-theme-input border border-theme rounded-lg p-3">
+            <pre className="text-xs text-theme-primary whitespace-pre-wrap break-words font-mono rounded-lg border border-white/15 bg-violet-950/50 p-3">
               {formatResultForDisplay(selectedResultEntry.result)}
             </pre>
           </div>
@@ -141,7 +140,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
   if (!selectedApp) {
     return (
       <>
-        <div className="bg-theme-card p-6 rounded-lg border border-theme-card-hover">
+        <div className="bg-theme-card p-6 rounded-lg border border-white/15">
           <h2 className="text-lg font-bold text-theme-primary mb-4">History</h2>
           {history.length === 0 ? (
             <p className="text-theme-primary opacity-70 text-center py-4">No history yet</p>
@@ -150,7 +149,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-theme-card-hover">
+                    <tr className="border-b border-white/15">
                       <th className="text-left py-2 px-2 text-theme-primary">Date</th>
                       <th className="text-left py-2 px-2 text-theme-primary">App</th>
                       <th className="text-left py-2 px-2 text-theme-primary">Operation</th>
@@ -161,7 +160,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
                   </thead>
                   <tbody>
                     {history.map((entry) => (
-                      <tr key={entry.id} className="border-b border-theme-card-hover">
+                      <tr key={entry.id} className="border-b border-white/15">
                         <td className="py-2 px-2 text-theme-primary">
                           {new Date(entry.timestamp).toLocaleString()}
                         </td>
@@ -173,10 +172,10 @@ export const HistoryTable: React.FC<HistoryProps> = ({
                           <span
                             className={
                               entry.status === 'success'
-                                ? 'text-green-500'
+                                ? 'text-green-300'
                                 : entry.status === 'pending'
-                                ? 'text-yellow-500'
-                                : 'text-red-500'
+                                ? 'text-amber-300'
+                                : 'text-red-300'
                             }
                           >
                             {entry.status === 'success' ? (
@@ -204,7 +203,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
                   className="bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 transition-colors"
                 >
                   <i className="fas fa-trash mr-2"></i>
-                  Clear History
+                  Clear history
                 </button>
               </div>
             </>
@@ -218,10 +217,12 @@ export const HistoryTable: React.FC<HistoryProps> = ({
   // Show collapsible history when app is selected
   return (
     <>
-      <div className="bg-theme-card p-6 rounded-lg border border-theme-card-hover">
+      <div className="bg-theme-card p-6 rounded-lg border border-white/15">
         <button
+          type="button"
           onClick={() => setShowHistory(!showHistory)}
-          className="flex items-center justify-between w-full text-theme-primary hover:text-theme-button-primary"
+          aria-expanded={showHistory}
+          className="flex items-center justify-between w-full text-left text-theme-primary"
         >
           <h2 className="text-lg font-bold">History</h2>
           <i className={`fas fa-chevron-${showHistory ? 'up' : 'down'}`}></i>
@@ -236,7 +237,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-theme-card-hover">
+                      <tr className="border-b border-white/15">
                         <th className="text-left py-2 px-2 text-theme-primary">Date</th>
                         <th className="text-left py-2 px-2 text-theme-primary">App</th>
                         <th className="text-left py-2 px-2 text-theme-primary">Operation</th>
@@ -247,7 +248,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
                     </thead>
                     <tbody>
                       {history.map((entry) => (
-                        <tr key={entry.id} className="border-b border-theme-card-hover">
+                        <tr key={entry.id} className="border-b border-white/15">
                           <td className="py-2 px-2 text-theme-primary">
                             {new Date(entry.timestamp).toLocaleString()}
                           </td>
@@ -259,10 +260,10 @@ export const HistoryTable: React.FC<HistoryProps> = ({
                             <span
                               className={
                                 entry.status === 'success'
-                                  ? 'text-green-500'
+                                  ? 'text-green-300'
                                   : entry.status === 'pending'
-                                  ? 'text-yellow-500'
-                                  : 'text-red-500'
+                                  ? 'text-amber-300'
+                                  : 'text-red-300'
                               }
                             >
                               {entry.status === 'success' ? (
@@ -290,7 +291,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
                     className="bg-red-500 text-white px-4 py-2 rounded-lg hover:bg-red-600 transition-colors"
                   >
                     <i className="fas fa-trash mr-2"></i>
-                    Clear History
+                    Clear history
                   </button>
                 </div>
               </>

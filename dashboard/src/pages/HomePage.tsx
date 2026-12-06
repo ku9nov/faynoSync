@@ -128,7 +128,7 @@ export const HomePage = () => {
         </main>
       </div>
       {showUploadModal && (
-        <UploadModal onClose={toggleUploadModal} />
+        <UploadModal onClose={toggleUploadModal} initialAppName={selectedApp ?? undefined} />
       )}
       {showCreateAppModal && (
         <CreateAppModal 

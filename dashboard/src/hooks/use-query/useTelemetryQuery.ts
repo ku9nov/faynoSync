@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query';
-import axiosInstance from '@/config/axios';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import axiosInstance, { type ApiError } from '@/config/axios';
 import { useMemo } from 'react';
 
 export type TelemetryData = {
@@ -12,6 +12,7 @@ export type TelemetryData = {
     clients_using_latest_version: number;
     clients_outdated: number;
     total_active_apps: number;
+    active_apps?: Array<{ app_name: string; unique_clients: number }>;
   };
   daily_stats?: Array<{
     date: string;
@@ -88,5 +89,9 @@ export const useTelemetryQuery = (filters: TelemetryFilters = {}) => {
       const response = await axiosInstance.get(`/telemetry${queryString ? `?${queryString}` : ''}`);
       return response.data;
     },
+    // A new range or filter keeps the current numbers on screen instead of blanking the page.
+    placeholderData: keepPreviousData,
+    // 403 means telemetry is disabled on the instance; retrying will not change that.
+    retry: (failureCount, error) => (error as ApiError).response?.status !== 403 && failureCount < 3,
   });
 }; 

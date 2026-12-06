@@ -180,17 +180,17 @@ describe('normalizeKeyAlgorithm', () => {
 
 describe('TUF status helpers', () => {
   it('maps step statuses', () => {
-    expect(getStatusColor('success')).toBe('text-green-500');
-    expect(getStatusColor('error')).toBe('text-red-500');
-    expect(getStatusColor('disabled')).toBe('text-gray-500');
+    expect(getStatusColor('success')).toBe('text-green-300');
+    expect(getStatusColor('error')).toBe('text-red-300');
+    expect(getStatusColor('disabled')).toBe('text-white/60');
     expect(getStatusIcon('in-progress')).toContain('fa-spin');
     expect(getStatusIcon('error')).toBe('fa-times-circle');
   });
 
   it('maps task states', () => {
-    expect(getTaskStateColor('SUCCESS')).toBe('text-green-500');
-    expect(getTaskStateColor('FAILURE')).toBe('text-red-500');
-    expect(getTaskStateColor('PENDING')).toBe('text-yellow-500');
+    expect(getTaskStateColor('SUCCESS')).toBe('text-green-300');
+    expect(getTaskStateColor('FAILURE')).toBe('text-red-300');
+    expect(getTaskStateColor('PENDING')).toBe('text-amber-300');
   });
 });
 

@@ -1,11 +1,11 @@
 package info
 
 import (
-	_ "embed"
+	"context"
 	"encoding/json"
 	"faynoSync/server/utils"
 	"net/http"
-	"strconv"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,9 +14,6 @@ import (
 	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/mongo"
 )
-
-//go:embed telemetry.lua
-var telemetryScriptContent string
 
 type VersionUsage struct {
 	Version     string `json:"version"`
@@ -46,12 +43,18 @@ type DailyStats struct {
 	ClientsOutdated           int64  `json:"clients_outdated"`
 }
 
+type ActiveAppUsage struct {
+	AppName       string `json:"app_name"`
+	UniqueClients int64  `json:"unique_clients"`
+}
+
 type TelemetrySummary struct {
-	TotalRequests             int64 `json:"total_requests"`
-	UniqueClients             int64 `json:"unique_clients"`
-	ClientsUsingLatestVersion int64 `json:"clients_using_latest_version"`
-	ClientsOutdated           int64 `json:"clients_outdated"`
-	TotalApps                 int   `json:"total_active_apps"`
+	TotalRequests             int64            `json:"total_requests"`
+	UniqueClients             int64            `json:"unique_clients"`
+	ClientsUsingLatestVersion int64            `json:"clients_using_latest_version"`
+	ClientsOutdated           int64            `json:"clients_outdated"`
+	TotalApps                 int              `json:"total_active_apps"`
+	ActiveApps                []ActiveAppUsage `json:"active_apps"`
 }
 
 type TelemetryVersions struct {
@@ -70,12 +73,6 @@ type TelemetryResponse struct {
 	Architectures []ArchitectureUsage `json:"architectures"`
 	Channels      []ChannelUsage      `json:"channels"`
 	DailyStats    []DailyStats        `json:"daily_stats"`
-}
-
-var telemetryScript *redis.Script
-
-func init() {
-	telemetryScript = redis.NewScript(telemetryScriptContent)
 }
 
 // GetTelemetry handles requests for analytics data
@@ -154,14 +151,31 @@ func GetTelemetry(c *gin.Context, rdb *redis.Client, db *mongo.Database) {
 
 	ctx := c.Request.Context()
 
-	filterChannelsJSON, _ := json.Marshal(filterChannels)
-	filterPlatformsJSON, _ := json.Marshal(filterPlatforms)
-	filterArchitecturesJSON, _ := json.Marshal(filterArchitectures)
 	dateRangeJSON, _ := json.Marshal(dateRange)
 
-	logrus.Debugf("Sending date range to Lua script: %s", string(dateRangeJSON))
+	logrus.Debugf("Sending date range to telemetry aggregation: %s", string(dateRangeJSON))
 
-	debugMode := logrus.GetLevel() == logrus.DebugLevel
+	query := telemetryQuery{
+		admin:         admin,
+		dates:         dateRange,
+		channels:      filterChannels,
+		platforms:     filterPlatforms,
+		architectures: filterArchitectures,
+		debug:         logrus.GetLevel() == logrus.DebugLevel,
+	}
+	// Compared with what is published now, so only a period that ends today; a past day keeps its statuses.
+	if db != nil && slices.Contains(dateRange, time.Now().UTC().Format("2006-01-02")) {
+		query.newestPublished = func(ctx context.Context, apps []string) (newestVersions, error) {
+			return loadNewestPublished(ctx, db, admin, apps)
+		}
+	}
+
+	keys, err := scanTelemetryKeys(ctx, rdb, admin)
+	if err != nil {
+		logrus.Errorf("Error scanning telemetry keys: %v", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch telemetry data"})
+		return
+	}
 
 	var response TelemetryResponse
 	response.Date = dateRange[0]
@@ -169,64 +183,33 @@ func GetTelemetry(c *gin.Context, rdb *redis.Client, db *mongo.Database) {
 	response.Admin = admin
 	response.DailyStats = make([]DailyStats, 0)
 
-	if len(filterApps) > 0 {
-		// Process each app individually
-		for _, app := range filterApps {
-			logrus.Debugf("Processing app: %s", app)
-			result, err := telemetryScript.Run(ctx, rdb, nil,
-				admin,
-				string(dateRangeJSON),
-				app,
-				string(filterChannelsJSON),
-				string(filterPlatformsJSON),
-				string(filterArchitecturesJSON),
-				strconv.FormatBool(debugMode),
-			).Result()
-
-			if err != nil {
-				logrus.Errorf("Error executing Lua script for app %s: %v", app, err)
-				continue
-			}
-
-			var appResult map[string]interface{}
-			if err := json.Unmarshal([]byte(result.(string)), &appResult); err != nil {
-				logrus.Errorf("Error parsing Lua script result for app %s: %v", app, err)
-				continue
-			}
-
-			logrus.Debugf("Parsed result for app %s: %v", app, appResult)
-
-			mergeResults(&response, appResult)
-		}
-	} else {
-		// Process all apps at once
-		result, err := telemetryScript.Run(ctx, rdb, nil,
-			admin,
-			string(dateRangeJSON),
-			"*",
-			string(filterChannelsJSON),
-			string(filterPlatformsJSON),
-			string(filterArchitecturesJSON),
-			strconv.FormatBool(debugMode),
-		).Result()
-
-		if err != nil {
-			logrus.Errorf("Error executing Lua script: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch telemetry data"})
-			return
-		}
-
-		var resultMap map[string]interface{}
-		if err := json.Unmarshal([]byte(result.(string)), &resultMap); err != nil {
-			logrus.Errorf("Error parsing Lua script result: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to parse telemetry data"})
-			return
-		}
-
-		logrus.Debugf("Parsed result for all apps: %v", resultMap)
-
-		mergeResults(&response, resultMap)
+	// Selected apps go through one aggregation, like all apps do, so a device that reports to several of
+	// them counts once.
+	query.apps = filterApps
+	for _, app := range filterApps {
+		logrus.Debugf("Processing app: %s", app)
 	}
+	result, err := aggregateTelemetry(ctx, rdb, keys, query)
+	if err != nil {
+		logrus.Errorf("Error aggregating telemetry for apps %v: %v", filterApps, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch telemetry data"})
+		return
+	}
+
+	var resultMap map[string]interface{}
+	if err := json.Unmarshal([]byte(result), &resultMap); err != nil {
+		logrus.Errorf("Error parsing telemetry result for apps %v: %v", filterApps, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to parse telemetry data"})
+		return
+	}
+
+	if len(filterApps) > 0 {
+		logrus.Debugf("Parsed result for apps %v: %v", filterApps, resultMap)
+	} else {
+		logrus.Debugf("Parsed result for all apps: %v", resultMap)
+	}
+
+	mergeResults(&response, resultMap)
 
 	logrus.Debugf("Final response: %+v", response)
 
@@ -243,6 +226,16 @@ func mergeResults(response *TelemetryResponse, appResult map[string]interface{})
 	response.Summary.ClientsUsingLatestVersion += int64(appResult["clients_using_latest_version"].(float64))
 	response.Summary.ClientsOutdated += int64(appResult["clients_outdated"].(float64))
 	response.Summary.TotalApps = int(appResult["total_active_apps"].(float64))
+	response.Summary.ActiveApps = []ActiveAppUsage{}
+	if activeApps, ok := appResult["active_apps"].([]interface{}); ok {
+		for _, a := range activeApps {
+			if app, ok := a.(map[string]interface{}); ok {
+				name, _ := app["app_name"].(string)
+				clients, _ := app["unique_clients"].(float64)
+				response.Summary.ActiveApps = append(response.Summary.ActiveApps, ActiveAppUsage{AppName: name, UniqueClients: int64(clients)})
+			}
+		}
+	}
 
 	// Merge daily stats
 	if dailyStats, ok := appResult["daily_stats"].([]interface{}); ok {

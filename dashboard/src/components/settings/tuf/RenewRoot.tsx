@@ -3,6 +3,7 @@ import { useToast } from '@/hooks/useToast';
 import axiosInstance, { type ApiError } from '@/config/axios';
 import { deleteSigningMetadata } from '@/components/settings/tuf/deleteSigningMetadata';
 import { TufHistoryEntry, TufMetadata, TufMetadataEnvelope } from '@/components/settings/tuf/types';
+import { BTN_GHOST, BTN_PRIMARY, FIELD_INPUT } from '@/components/common/ui';
 
 interface RenewRootProps {
   selectedApp: string;
@@ -526,10 +527,10 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
 
   const renderProgress = (progress: SignatureProgress) => (
     <div className="space-y-3">
-      <div className="bg-theme-input rounded-lg p-3">
+      <div className="rounded-lg border border-white/15 bg-violet-950/30 p-3">
         <div className="flex items-center justify-between mb-2">
           <span className="text-theme-primary font-semibold">Signatures collected</span>
-          <span className="text-yellow-500 font-bold">
+          <span className="text-amber-300 font-bold">
             {progress.collected} / {progress.total}
           </span>
         </div>
@@ -545,13 +546,13 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
       </div>
 
       {progress.signedKeys.length > 0 && (
-        <div className="bg-theme-input rounded-lg p-3">
+        <div className="rounded-lg border border-white/15 bg-violet-950/30 p-3">
           <p className="text-theme-primary text-xs font-semibold mb-2">Keys signed</p>
           <div className="flex flex-wrap gap-1">
             {progress.signedKeys.map((key, idx) => (
               <span
                 key={idx}
-                className="text-xs bg-green-500 bg-opacity-20 text-green-400 px-2 py-1 rounded font-mono"
+                className="text-xs rounded border border-green-500/45 bg-violet-950/50 px-2 py-1 font-mono text-green-300"
               >
                 {key.substring(0, 8)}...
               </span>
@@ -561,13 +562,13 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
       )}
 
       {progress.missingKeys.length > 0 && (
-        <div className="bg-theme-input rounded-lg p-3">
+        <div className="rounded-lg border border-white/15 bg-violet-950/30 p-3">
           <p className="text-theme-primary text-xs font-semibold mb-2">Keys not signed yet</p>
           <div className="flex flex-wrap gap-1">
             {progress.missingKeys.map((key, idx) => (
               <span
                 key={idx}
-                className="text-xs bg-yellow-500 bg-opacity-20 text-yellow-400 px-2 py-1 rounded font-mono"
+                className="text-xs rounded border border-amber-500/45 bg-violet-950/50 px-2 py-1 font-mono text-amber-300"
               >
                 {key.substring(0, 8)}...
               </span>
@@ -583,29 +584,27 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
   }
 
   return (
-    <div className="bg-theme-card p-6 rounded-lg border border-theme-card-hover">
-      <div className="flex items-center justify-between mb-4">
-        <button
-          onClick={() => setShowRenewRoot(!showRenewRoot)}
-          className="flex items-center justify-between flex-1 text-theme-primary hover:text-theme-button-primary transition-colors"
-        >
-          <h2 className="text-lg font-bold">
-            Renew Root
-          </h2>
-          <i className={`fas fa-chevron-${showRenewRoot ? 'up' : 'down'}`}></i>
-        </button>
-      </div>
+    <div className="bg-theme-card p-6 rounded-lg border border-white/15">
+      <button
+        type="button"
+        onClick={() => setShowRenewRoot(!showRenewRoot)}
+        aria-expanded={showRenewRoot}
+        className="flex w-full items-center justify-between text-left text-theme-primary transition-colors"
+      >
+        <h2 className="text-lg font-bold">Renew root</h2>
+        <i className={`fas fa-chevron-${showRenewRoot ? 'up' : 'down'}`}></i>
+      </button>
 
       {showRenewRoot && (
-        <>
-          <div className="mb-6 p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
+        <div className="mt-4">
+          <div className="mb-6 p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
             <div className="flex items-start">
-              <i className="fas fa-info-circle text-yellow-500 mr-3 mt-0.5 text-xl"></i>
+              <i className="fas fa-info-circle text-amber-300 mr-3 mt-0.5 text-xl"></i>
               <div className="flex-1">
-                <h3 className="text-yellow-500 font-semibold mb-2">Root Renewal</h3>
+                <h3 className="text-amber-300 font-semibold mb-2">Root renewal</h3>
                 <p className="text-theme-primary text-sm leading-relaxed mb-2">
                   Renewing publishes a new root version with a later expiry and <strong>the same keys</strong>. Nothing is
-                  replaced: <code className="bg-theme-input px-1 rounded">keys</code>, <code className="bg-theme-input px-1 rounded">roles</code> and
+                  replaced: <code className="rounded bg-white/10 px-1 text-theme-primary">keys</code>, <code className="rounded bg-white/10 px-1 text-theme-primary">roles</code> and
                   the threshold stay byte-for-byte identical, and no online key moves. Because the key set does not change, the
                   signatures of the current root keys satisfy both the outgoing and the incoming document — there is a single set
                   of signatures, not an old and a new one.
@@ -616,8 +615,8 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
                   a date burns every root key for nothing.
                 </p>
                 <p className="text-theme-primary text-sm leading-relaxed mb-2">
-                  Renewal happens offline, like rotation. <code className="bg-theme-input px-1 rounded">tuf-kms renew root</code> builds
-                  the new root metadata and signs it with the keys in <code className="bg-theme-input px-1 rounded">keys/root/</code> on
+                  Renewal happens offline, like rotation. <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms renew root</code> builds
+                  the new root metadata and signs it with the keys in <code className="rounded bg-white/10 px-1 text-theme-primary">keys/root/</code> on
                   your secure machine. The root private keys never leave it — the server only receives the metadata and the
                   signatures you paste below.
                 </p>
@@ -625,9 +624,9 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
                   <strong>Prerequisites:</strong>
                 </p>
                 <ul className="text-theme-primary text-sm leading-relaxed list-disc list-inside ml-2 space-y-1 mb-3">
-                  <li>The tuf-kms working directory from the initial setup: <code className="bg-theme-input px-1 rounded">tuf-kms.yaml</code>, <code className="bg-theme-input px-1 rounded">keystore.json</code>, <code className="bg-theme-input px-1 rounded">keys/root/</code></li>
-                  <li>The passphrase that encrypts <code className="bg-theme-input px-1 rounded">keys/root/</code></li>
-                  <li><code className="bg-theme-input px-1 rounded">metadata_url</code> in <code className="bg-theme-input px-1 rounded">tuf-kms.yaml</code> — the command fetches and verifies the current root itself, so there is no file to download by hand</li>
+                  <li>The tuf-kms working directory from the initial setup: <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms.yaml</code>, <code className="rounded bg-white/10 px-1 text-theme-primary">keystore.json</code>, <code className="rounded bg-white/10 px-1 text-theme-primary">keys/root/</code></li>
+                  <li>The passphrase that encrypts <code className="rounded bg-white/10 px-1 text-theme-primary">keys/root/</code></li>
+                  <li><code className="rounded bg-white/10 px-1 text-theme-primary">metadata_url</code> in <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms.yaml</code> — the command fetches and verifies the current root itself, so there is no file to download by hand</li>
                 </ul>
               </div>
             </div>
@@ -638,17 +637,17 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
           </h2>
           <div className="mt-4 space-y-4">
             <div>
-              <label className="block text-theme-primary mb-2">App Name</label>
+              <label className="block text-theme-primary mb-2">App name</label>
               <input
                 type="text"
                 value={selectedApp}
                 disabled
-                className="w-full bg-theme-input text-theme-primary border border-theme rounded-lg px-4 py-2 disabled:opacity-50"
+                className={`${FIELD_INPUT} disabled:opacity-50`}
               />
             </div>
 
             {rootMetadata && (
-              <div className="bg-theme-input rounded-lg p-4 border border-theme">
+              <div className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
                 <p className="text-theme-primary text-sm">
                   Current root: <strong>version {currentVersion ?? 'unknown'}</strong>
                   {currentExpires && (
@@ -679,7 +678,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
                 }}
                 min="1"
                 max="365"
-                className="w-full bg-theme-input text-theme-primary border border-theme rounded-lg px-4 py-2"
+                className={FIELD_INPUT}
               />
               <p className="text-xs text-theme-primary opacity-70 mt-1">
                 Between 1 and 365, counted from the moment the command runs, not from the current expiry date. The command asks
@@ -689,38 +688,38 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
 
             <div>
               <label className="block text-theme-primary mb-2">Run on the offline machine</label>
-              <div className="bg-theme-input rounded-lg p-4 border border-theme">
+              <div className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
                 <pre className="text-sm text-theme-primary overflow-x-auto whitespace-pre-wrap">{renewCommand}</pre>
                 <div className="mt-2 flex gap-2">
                   <button
                     onClick={handleCopyRenewCommand}
-                    className="bg-theme-button-primary text-theme-primary px-3 py-1 rounded text-sm hover:bg-theme-button-primary-hover"
+                    className="rounded-md border border-white/25 px-3 py-1 text-sm text-theme-primary transition-colors hover:bg-white/10"
                   >
                     <i className="fas fa-copy mr-1"></i>
-                    Copy Command
+                    Copy command
                   </button>
                 </div>
               </div>
             </div>
 
-            <div className="p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
+            <div className="p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
               <div className="flex items-start">
-                <i className="fas fa-info-circle text-yellow-500 mr-3 mt-0.5 text-xl"></i>
+                <i className="fas fa-info-circle text-amber-300 mr-3 mt-0.5 text-xl"></i>
                 <div className="flex-1">
                   <p className="text-theme-primary text-sm leading-relaxed mb-2">
                     The command asks for the root passphrase, then writes:
                   </p>
                   <ul className="text-theme-primary text-sm leading-relaxed list-disc list-inside ml-2 space-y-1 mb-3">
-                    <li><code className="bg-theme-input px-1 rounded">out/root-metadata.json</code> — the new root metadata, for Step 2</li>
-                    <li><code className="bg-theme-input px-1 rounded">out/signatures/root-*.json</code> — one signature per active root key, for Step 3</li>
+                    <li><code className="rounded bg-white/10 px-1 text-theme-primary">out/root-metadata.json</code> — the new root metadata, for Step 2</li>
+                    <li><code className="rounded bg-white/10 px-1 text-theme-primary">out/signatures/root-*.json</code> — one signature per active root key, for Step 3</li>
                   </ul>
                   <p className="text-theme-primary text-sm leading-relaxed">
-                    Nothing in <code className="bg-theme-input px-1 rounded">keys/root/</code> changes: no key is generated, and none
+                    Nothing in <code className="rounded bg-white/10 px-1 text-theme-primary">keys/root/</code> changes: no key is generated, and none
                     becomes pending or retired.
                   </p>
                   <p className="text-theme-primary text-sm leading-relaxed mt-2">
-                    <strong>Air-gapped machine:</strong> run <code className="bg-theme-input px-1 rounded">tuf-kms fetch</code> where there
-                    is network, carry <code className="bg-theme-input px-1 rounded">trust/</code> over, and add <code className="bg-theme-input px-1 rounded">--trust-dir /media/usb/trust</code> to
+                    <strong>Air-gapped machine:</strong> run <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms fetch</code> where there
+                    is network, carry <code className="rounded bg-white/10 px-1 text-theme-primary">trust/</code> over, and add <code className="rounded bg-white/10 px-1 text-theme-primary">--trust-dir /media/usb/trust</code> to
                     the command above.
                   </p>
                 </div>
@@ -731,7 +730,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
               <button
                 onClick={handleGetCurrentRoot}
                 disabled={!selectedApp || loadingRootMetadata}
-                className="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className={BTN_GHOST}
               >
                 {loadingRootMetadata ? (
                   <>
@@ -748,10 +747,10 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
               {rootMetadata && (
                 <button
                   onClick={handleCopyRootMetadata}
-                  className="bg-theme-button-primary text-theme-primary px-4 py-2 rounded-lg hover:bg-theme-button-primary-hover transition-colors"
+                  className={BTN_GHOST}
                 >
                   <i className="fas fa-copy mr-2"></i>
-                  Copy Root Metadata
+                  Copy root metadata
                 </button>
               )}
             </div>
@@ -763,20 +762,20 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
                   className="text-theme-primary hover:text-theme-button-primary mb-2 flex items-center"
                 >
                   <i className={`fas fa-chevron-${showRootMetadataStep1 ? 'up' : 'down'} mr-2`}></i>
-                  Current Root Metadata {showRootMetadataStep1 ? '(click to hide)' : '(click to expand)'}
+                  Current root metadata {showRootMetadataStep1 ? '(click to hide)' : '(click to expand)'}
                 </button>
                 {showRootMetadataStep1 && (
-                  <div className="bg-theme-input rounded-lg p-4 border border-theme">
+                  <div className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
                     <pre className="text-sm text-theme-primary overflow-x-auto whitespace-pre-wrap">
                       {JSON.stringify(rootMetadata, null, 2)}
                     </pre>
                     <div className="mt-2 flex gap-2">
                       <button
                         onClick={handleCopyRootMetadata}
-                        className="bg-theme-button-primary text-theme-primary px-3 py-1 rounded text-sm hover:bg-theme-button-primary-hover"
+                        className="rounded-md border border-white/25 px-3 py-1 text-sm text-theme-primary transition-colors hover:bg-white/10"
                       >
                         <i className="fas fa-copy mr-1"></i>
-                        Copy Root Metadata
+                        Copy root metadata
                       </button>
                     </div>
                   </div>
@@ -785,17 +784,17 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
             )}
           </div>
 
-          <div className="h-px w-full bg-theme-card-hover mt-6"></div>
+          <div className="h-px w-full bg-white/15 mt-6"></div>
           <h2 className="text-lg font-bold text-theme-primary mt-6">
             Step 2: Submit metadata
           </h2>
-          <div className="mt-6 p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
+          <div className="mt-6 p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
             <div className="flex items-start">
-              <i className="fas fa-info-circle text-yellow-500 mr-3 mt-0.5 text-xl"></i>
+              <i className="fas fa-info-circle text-amber-300 mr-3 mt-0.5 text-xl"></i>
               <div className="flex-1">
                 <p className="text-theme-primary text-sm leading-relaxed">
-                  Paste the contents of <code className="bg-theme-input px-1 rounded">out/root-metadata.json</code> here. It is the
-                  complete document, with both <code className="bg-theme-input px-1 rounded">signed</code> and <code className="bg-theme-input px-1 rounded">signatures</code>.
+                  Paste the contents of <code className="rounded bg-white/10 px-1 text-theme-primary">out/root-metadata.json</code> here. It is the
+                  complete document, with both <code className="rounded bg-white/10 px-1 text-theme-primary">signed</code> and <code className="rounded bg-white/10 px-1 text-theme-primary">signatures</code>.
                 </p>
               </div>
             </div>
@@ -803,25 +802,25 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
 
           <div className="mt-4 space-y-4">
             <div>
-              <label className="block text-theme-primary mb-2">Metadata Payload</label>
+              <label className="block text-theme-primary mb-2">Metadata payload</label>
               <textarea
                 value={metadataPayload}
                 onChange={(e) => handleMetadataPayloadChange(e.target.value)}
                 placeholder="Paste the contents of out/root-metadata.json here..."
                 rows={8}
-                className={`w-full bg-theme-input text-theme-primary border rounded-lg px-4 py-2 font-mono text-sm ${
-                  metadataPayloadError ? 'border-red-500' : 'border-theme'
+                className={`w-full rounded-lg border bg-violet-950/30 px-3 py-2 font-mono text-sm text-theme-primary placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-theme-focus ${
+                  metadataPayloadError ? 'border-red-500' : 'border-white/15'
                 }`}
               />
               {metadataPayloadError && (
-                <p className="text-red-500 text-sm mt-1">{metadataPayloadError}</p>
+                <p className="text-red-300 text-sm mt-1">{metadataPayloadError}</p>
               )}
             </div>
 
             <button
               onClick={handleSubmitMetadata}
               disabled={!selectedApp || !metadataPayload.trim() || submittingMetadata}
-              className="bg-yellow-500 text-black px-4 py-2 rounded-lg hover:bg-yellow-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className={BTN_PRIMARY}
             >
               {submittingMetadata ? (
                 <>
@@ -831,34 +830,34 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
               ) : (
                 <>
                   <i className="fas fa-paper-plane mr-2"></i>
-                  Submit Metadata
+                  Submit metadata
                 </>
               )}
             </button>
           </div>
 
-          <div className="h-px w-full bg-theme-card-hover mt-6"></div>
+          <div className="h-px w-full bg-white/15 mt-6"></div>
           <h2 className="text-lg font-bold text-theme-primary mt-6">
             Step 3: Submit signatures
           </h2>
-          <div className="mt-6 p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
+          <div className="mt-6 p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
             <div className="flex items-start">
-              <i className="fas fa-info-circle text-yellow-500 mr-3 mt-0.5 text-xl"></i>
+              <i className="fas fa-info-circle text-amber-300 mr-3 mt-0.5 text-xl"></i>
               <div className="flex-1">
                 <p className="text-theme-primary text-sm leading-relaxed mb-2">
-                  Submit the <code className="bg-theme-input px-1 rounded">out/signatures/root-*.json</code> files one at a time.
+                  Submit the <code className="rounded bg-white/10 px-1 text-theme-primary">out/signatures/root-*.json</code> files one at a time.
                   There is one set only — the same keys sign the outgoing and the incoming root.
                 </p>
                 <p className="text-theme-primary text-sm leading-relaxed mb-2">
                   <strong>Instructions:</strong>
                 </p>
                 <ol className="text-theme-primary text-sm leading-relaxed list-decimal list-inside ml-2 space-y-1 mb-3">
-                  <li>Open one signature file — it contains a single <code className="bg-theme-input px-1 rounded">{'{"keyid": "...", "sig": "..."}'}</code> object</li>
+                  <li>Open one signature file — it contains a single <code className="rounded bg-white/10 px-1 text-theme-primary">{'{"keyid": "...", "sig": "..."}'}</code> object</li>
                   <li>Paste the whole file into the field below</li>
-                  <li>Click "Submit Signature"</li>
+                  <li>Click "Submit signature"</li>
                   <li>Repeat for every file until you get "Metadata update finished"</li>
                 </ol>
-                <div className="bg-yellow-500 bg-opacity-20 rounded-lg p-3 mt-3">
+                <div className="rounded-lg border border-amber-500/45 bg-violet-950/40 p-3 mt-3">
                   <p className="text-theme-primary text-sm leading-relaxed">
                     <strong>Note:</strong> errors about "not enough signatures" or "threshold not reached" are expected until
                     enough signatures are in. Keep submitting. The server counts a renewal as a rotation, so its raw message may
@@ -872,27 +871,27 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
 
           <div className="mt-4 space-y-4">
             <div>
-              <label className="block text-theme-primary mb-2">Signature Payload</label>
+              <label className="block text-theme-primary mb-2">Signature payload</label>
               <textarea
                 value={signaturePayload}
                 onChange={(e) => handleSignaturePayloadChange(e.target.value)}
                 placeholder='Paste signature JSON here (e.g., {"keyid": "...", "sig": "..."})'
                 rows={6}
-                className={`w-full bg-theme-input text-theme-primary border rounded-lg px-4 py-2 font-mono text-sm ${
-                  signaturePayloadError ? 'border-red-500' : 'border-theme'
+                className={`w-full rounded-lg border bg-violet-950/30 px-3 py-2 font-mono text-sm text-theme-primary placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-theme-focus ${
+                  signaturePayloadError ? 'border-red-500' : 'border-white/15'
                 }`}
               />
               {signaturePayloadError && (
-                <p className="text-red-500 text-sm mt-1">{signaturePayloadError}</p>
+                <p className="text-red-300 text-sm mt-1">{signaturePayloadError}</p>
               )}
             </div>
 
             {signatureStatus === 'success' && (
-              <div className="p-4 bg-green-500 bg-opacity-10 border border-green-500 rounded-lg">
+              <div className="p-4 border border-green-500/45 bg-violet-950/40 rounded-lg">
                 <div className="flex items-start">
-                  <i className="fas fa-check-circle text-green-500 mr-3 mt-0.5 text-xl"></i>
+                  <i className="fas fa-check-circle text-green-300 mr-3 mt-0.5 text-xl"></i>
                   <div className="flex-1">
-                    <p className="text-green-500 font-semibold mb-1">Metadata update finished!</p>
+                    <p className="text-green-300 font-semibold mb-1">Metadata update finished!</p>
                     <p className="text-theme-primary text-sm">
                       The renewed root is published with the same keys and the new expiry. Check the "Root-Meta-Update" task in
                       the history to see the result.
@@ -903,16 +902,16 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
             )}
 
             {signatureStatus === 'threshold' && (
-              <div className="p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
+              <div className="p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
                 <div className="flex items-start">
-                  <i className="fas fa-info-circle text-yellow-500 mr-3 mt-0.5 text-xl"></i>
+                  <i className="fas fa-info-circle text-amber-300 mr-3 mt-0.5 text-xl"></i>
                   <div className="flex-1">
-                    <p className="text-yellow-500 font-semibold mb-2">Threshold not reached yet</p>
+                    <p className="text-amber-300 font-semibold mb-2">Threshold not reached yet</p>
 
                     {signatureProgress ? (
                       renderProgress(signatureProgress)
                     ) : signatureErrorMessage && (
-                      <p className="text-theme-primary mb-2 font-mono text-xs bg-theme-input p-2 rounded">
+                      <p className="text-theme-primary mb-2 font-mono text-xs rounded border border-white/15 bg-violet-950/50 p-2">
                         {signatureErrorMessage}
                       </p>
                     )}
@@ -926,11 +925,11 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
             )}
 
             {signatureStatus === 'partial' && (
-              <div className="p-4 bg-blue-500 bg-opacity-10 border border-blue-500 rounded-lg">
+              <div className="p-4 border border-blue-400/45 bg-violet-950/40 rounded-lg">
                 <div className="flex items-start">
-                  <i className="fas fa-info-circle text-blue-500 mr-3 mt-0.5 text-xl"></i>
+                  <i className="fas fa-info-circle text-blue-300 mr-3 mt-0.5 text-xl"></i>
                   <div className="flex-1">
-                    <p className="text-blue-500 font-semibold mb-1">Signature submitted</p>
+                    <p className="text-blue-300 font-semibold mb-1">Signature submitted</p>
                     <p className="text-theme-primary text-sm">
                       Continue submitting more signatures until the threshold is met. The input field has been cleared for the next signature.
                     </p>
@@ -942,12 +941,12 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
             {signatureStatus === 'error' && (
               <div className="p-4 bg-red-500 bg-opacity-10 border border-red-500 rounded-lg">
                 <div className="flex items-start">
-                  <i className="fas fa-exclamation-circle text-red-500 mr-3 mt-0.5 text-xl"></i>
+                  <i className="fas fa-exclamation-circle text-red-300 mr-3 mt-0.5 text-xl"></i>
                   <div className="flex-1">
-                    <p className="text-red-500 font-semibold mb-1">Error submitting signature</p>
+                    <p className="text-red-300 font-semibold mb-1">Error submitting signature</p>
                     {signatureErrorMessage && (
                       <>
-                        <p className="text-theme-primary mb-2 font-mono text-xs bg-theme-input p-2 rounded">
+                        <p className="text-theme-primary mb-2 font-mono text-xs rounded border border-white/15 bg-violet-950/50 p-2">
                           {signatureErrorMessage}
                         </p>
                         {signatureProgress && (
@@ -969,7 +968,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
               <button
                 onClick={handleSubmitSignature}
                 disabled={!selectedApp || !signaturePayload.trim() || submittingSignature}
-                className="bg-yellow-500 text-black px-4 py-2 rounded-lg hover:bg-yellow-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className={BTN_PRIMARY}
               >
                 {submittingSignature ? (
                   <>
@@ -979,7 +978,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
                 ) : (
                   <>
                     <i className="fas fa-paper-plane mr-2"></i>
-                    Submit Signature
+                    Submit signature
                   </>
                 )}
               </button>
@@ -987,7 +986,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
               <button
                 onClick={handleCheckMetadataStatus}
                 disabled={!selectedApp || checkingMetadataStatus}
-                className="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className={BTN_GHOST}
               >
                 {checkingMetadataStatus ? (
                   <>
@@ -997,7 +996,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
                 ) : (
                   <>
                     <i className="fas fa-check-circle mr-2"></i>
-                    Check Status
+                    Check status
                   </>
                 )}
               </button>
@@ -1005,7 +1004,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
               <button
                 onClick={handleGetCurrentRoot}
                 disabled={!selectedApp || loadingRootMetadata}
-                className="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className={BTN_GHOST}
               >
                 {loadingRootMetadata ? (
                   <>
@@ -1046,20 +1045,20 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
                   className="text-theme-primary hover:text-theme-button-primary mb-2 flex items-center"
                 >
                   <i className={`fas fa-chevron-${showRootMetadataStep3 ? 'up' : 'down'} mr-2`}></i>
-                  Current Root Metadata {showRootMetadataStep3 ? '(click to hide)' : '(click to expand)'}
+                  Current root metadata {showRootMetadataStep3 ? '(click to hide)' : '(click to expand)'}
                 </button>
                 {showRootMetadataStep3 && (
-                  <div className="bg-theme-input rounded-lg p-4 border border-theme">
+                  <div className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
                     <pre className="text-sm text-theme-primary overflow-x-auto whitespace-pre-wrap">
                       {JSON.stringify(rootMetadata, null, 2)}
                     </pre>
                     <div className="mt-2 flex gap-2">
                       <button
                         onClick={handleCopyRootMetadata}
-                        className="bg-theme-button-primary text-theme-primary px-3 py-1 rounded text-sm hover:bg-theme-button-primary-hover"
+                        className="rounded-md border border-white/25 px-3 py-1 text-sm text-theme-primary transition-colors hover:bg-white/10"
                       >
                         <i className="fas fa-copy mr-1"></i>
-                        Copy Root Metadata
+                        Copy root metadata
                       </button>
                     </div>
                   </div>
@@ -1068,11 +1067,11 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
             )}
 
             {metadataStatusResult === 'finished' && (
-              <div className="p-4 bg-green-500 bg-opacity-10 border border-green-500 rounded-lg">
+              <div className="p-4 border border-green-500/45 bg-violet-950/40 rounded-lg">
                 <div className="flex items-start">
-                  <i className="fas fa-check-circle text-green-500 mr-3 mt-0.5 text-xl"></i>
+                  <i className="fas fa-check-circle text-green-300 mr-3 mt-0.5 text-xl"></i>
                   <div className="flex-1">
-                    <p className="text-green-500 font-semibold mb-1">Metadata update finished!</p>
+                    <p className="text-green-300 font-semibold mb-1">Metadata update finished!</p>
                     <p className="text-theme-primary text-sm">
                       The renewed root is published. Check the "Root-Meta-Update" task in the history to see the result.
                     </p>
@@ -1082,11 +1081,11 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
             )}
 
             {metadataStatusResult === 'threshold-not-met' && (
-              <div className="p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
+              <div className="p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
                 <div className="flex items-start">
-                  <i className="fas fa-info-circle text-yellow-500 mr-3 mt-0.5 text-xl"></i>
+                  <i className="fas fa-info-circle text-amber-300 mr-3 mt-0.5 text-xl"></i>
                   <div className="flex-1">
-                    <p className="text-yellow-500 font-semibold mb-1">Threshold not reached</p>
+                    <p className="text-amber-300 font-semibold mb-1">Threshold not reached</p>
                     <p className="text-theme-primary text-sm">
                       Continue submitting more signatures until the threshold is met.
                     </p>
@@ -1096,11 +1095,11 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
             )}
 
             {metadataStatusResult === 'in-progress' && (
-              <div className="p-4 bg-blue-500 bg-opacity-10 border border-blue-500 rounded-lg">
+              <div className="p-4 border border-blue-400/45 bg-violet-950/40 rounded-lg">
                 <div className="flex items-start">
-                  <i className="fas fa-info-circle text-blue-500 mr-3 mt-0.5 text-xl"></i>
+                  <i className="fas fa-info-circle text-blue-300 mr-3 mt-0.5 text-xl"></i>
                   <div className="flex-1">
-                    <p className="text-blue-500 font-semibold mb-1">Metadata update in progress</p>
+                    <p className="text-blue-300 font-semibold mb-1">Metadata update in progress</p>
                     <p className="text-theme-primary text-sm">
                       The metadata update is still in progress. Continue submitting signatures if needed.
                     </p>
@@ -1112,9 +1111,9 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
             {metadataStatusResult === 'error' && (
               <div className="p-4 bg-red-500 bg-opacity-10 border border-red-500 rounded-lg">
                 <div className="flex items-start">
-                  <i className="fas fa-exclamation-circle text-red-500 mr-3 mt-0.5 text-xl"></i>
+                  <i className="fas fa-exclamation-circle text-red-300 mr-3 mt-0.5 text-xl"></i>
                   <div className="flex-1">
-                    <p className="text-red-500 font-semibold mb-1">Error checking status</p>
+                    <p className="text-red-300 font-semibold mb-1">Error checking status</p>
                     <p className="text-theme-primary text-sm">
                       An error occurred while checking the metadata status. Please try again.
                     </p>
@@ -1126,9 +1125,9 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
             {metadataStatusResult === 'unknown' && (
               <div className="p-4 bg-gray-500 bg-opacity-10 border border-gray-500 rounded-lg">
                 <div className="flex items-start">
-                  <i className="fas fa-question-circle text-gray-500 mr-3 mt-0.5 text-xl"></i>
+                  <i className="fas fa-question-circle text-white/60 mr-3 mt-0.5 text-xl"></i>
                   <div className="flex-1">
-                    <p className="text-gray-500 font-semibold mb-1">Status unknown</p>
+                    <p className="text-white/60 font-semibold mb-1">Status unknown</p>
                     <p className="text-theme-primary text-sm">
                       Could not determine the exact status. Please check the response or try submitting more signatures.
                     </p>
@@ -1138,18 +1137,18 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
             )}
           </div>
 
-          <div className="h-px w-full bg-theme-card-hover mt-6"></div>
+          <div className="h-px w-full bg-white/15 mt-6"></div>
           <h2 className="text-lg font-bold text-theme-primary mt-6">
             Step 4: Confirm on the offline machine
           </h2>
-          <div className="mt-6 p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
+          <div className="mt-6 p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
             <div className="flex items-start">
-              <i className="fas fa-info-circle text-yellow-500 mr-3 mt-0.5 text-xl"></i>
+              <i className="fas fa-info-circle text-amber-300 mr-3 mt-0.5 text-xl"></i>
               <div className="flex-1">
                 <p className="text-theme-primary text-sm leading-relaxed mb-2">
                   Once you see "Metadata update finished", run this on the machine that holds the keys:
                 </p>
-                <div className="bg-theme-input rounded-lg p-3 mb-3 font-mono text-xs text-theme-primary overflow-x-auto">
+                <div className="rounded-lg border border-white/15 bg-violet-950/50 p-3 mb-3 font-mono text-xs text-theme-primary overflow-x-auto">
                   <div className="whitespace-pre">tuf-kms fetch</div>
                 </div>
                 <p className="text-theme-primary text-sm leading-relaxed">
@@ -1159,7 +1158,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
               </div>
             </div>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

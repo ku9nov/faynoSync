@@ -569,18 +569,25 @@ func trackClientTelemetryWithLatest(ctx context.Context, rdb *redis.Client, para
 		if err != nil {
 			logrus.Errorf("Error getting known channels: %v", err)
 		}
-		for _, knownChannel := range knownChannels {
-			if knownChannel != channel {
-				oldChannelKey := fmt.Sprintf("%s:channels:%s:%s", baseKey, dateStr, knownChannel)
-				rdb.SRem(ctx, oldChannelKey, deviceID)
-				logrus.Debugf("Telemetry Redis updated: srem=%s member=%s", oldChannelKey, deviceID)
+		// One transaction, so a device moving between already known channels is never left in two of them.
+		_, err = rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+			for _, knownChannel := range knownChannels {
+				if knownChannel != channel {
+					oldChannelKey := fmt.Sprintf("%s:channels:%s:%s", baseKey, dateStr, knownChannel)
+					pipe.SRem(ctx, oldChannelKey, deviceID)
+					logrus.Debugf("Telemetry Redis updated: srem=%s member=%s", oldChannelKey, deviceID)
+				}
 			}
-		}
 
-		channelKey := fmt.Sprintf("%s:channels:%s:%s", baseKey, dateStr, channel)
-		rdb.SAdd(ctx, channelKey, deviceID)
-		rdb.Expire(ctx, channelKey, time.Hour*24*30)
-		logrus.Debugf("Telemetry Redis updated: sadd=%s member=%s", channelKey, deviceID)
+			channelKey := fmt.Sprintf("%s:channels:%s:%s", baseKey, dateStr, channel)
+			pipe.SAdd(ctx, channelKey, deviceID)
+			pipe.Expire(ctx, channelKey, time.Hour*24*30)
+			logrus.Debugf("Telemetry Redis updated: sadd=%s member=%s", channelKey, deviceID)
+			return nil
+		})
+		if err != nil {
+			logrus.Errorf("Error updating telemetry channel sets: %v", err)
+		}
 	}
 
 	if platform != "" {
@@ -613,21 +620,28 @@ func trackClientTelemetryWithLatest(ctx context.Context, rdb *redis.Client, para
 			return
 		}
 
-		// Remove device from all version sets for this day
-		for _, knownVersion := range knownVersions {
-			if knownVersion != version {
-				oldVersionKey := fmt.Sprintf("%s:version_usage:%s:%s", baseKey, dateStr, knownVersion)
-				rdb.SRem(ctx, oldVersionKey, deviceID)
-				rdb.Expire(ctx, oldVersionKey, time.Hour*24*30)
-				logrus.Debugf("Telemetry Redis updated: srem=%s member=%s", oldVersionKey, deviceID)
+		// One transaction, so a device moving between already known versions is never left in two of them.
+		_, err = rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+			// Remove device from all version sets for this day
+			for _, knownVersion := range knownVersions {
+				if knownVersion != version {
+					oldVersionKey := fmt.Sprintf("%s:version_usage:%s:%s", baseKey, dateStr, knownVersion)
+					pipe.SRem(ctx, oldVersionKey, deviceID)
+					pipe.Expire(ctx, oldVersionKey, time.Hour*24*30)
+					logrus.Debugf("Telemetry Redis updated: srem=%s member=%s", oldVersionKey, deviceID)
+				}
 			}
-		}
 
-		// Add device to current version set
-		versionKey := fmt.Sprintf("%s:version_usage:%s:%s", baseKey, dateStr, version)
-		rdb.SAdd(ctx, versionKey, deviceID)
-		rdb.Expire(ctx, versionKey, time.Hour*24*30)
-		logrus.Debugf("Telemetry Redis updated: sadd=%s member=%s", versionKey, deviceID)
+			// Add device to current version set
+			versionKey := fmt.Sprintf("%s:version_usage:%s:%s", baseKey, dateStr, version)
+			pipe.SAdd(ctx, versionKey, deviceID)
+			pipe.Expire(ctx, versionKey, time.Hour*24*30)
+			logrus.Debugf("Telemetry Redis updated: sadd=%s member=%s", versionKey, deviceID)
+			return nil
+		})
+		if err != nil {
+			logrus.Errorf("Error updating telemetry version sets: %v", err)
+		}
 
 	}
 
@@ -635,29 +649,42 @@ func trackClientTelemetryWithLatest(ctx context.Context, rdb *redis.Client, para
 	if !hasLatestState {
 		logrus.Debug("Telemetry latest/outdated Redis updates skipped because latest state is unknown")
 	} else if hasUpdate {
-		// Remove from latest version set if present
-		latestVersionKey := fmt.Sprintf("%s:clients_using_latest_version:%s", baseKey, dateStr)
-		rdb.SRem(ctx, latestVersionKey, deviceID)
-		rdb.Expire(ctx, latestVersionKey, time.Hour*24*30)
-		logrus.Debugf("Telemetry Redis updated: srem=%s member=%s", latestVersionKey, deviceID)
+		// One transaction, so concurrent reports from one device cannot leave it in both status sets.
+		_, err := rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+			// Remove from latest version set if present
+			latestVersionKey := fmt.Sprintf("%s:clients_using_latest_version:%s", baseKey, dateStr)
+			pipe.SRem(ctx, latestVersionKey, deviceID)
+			pipe.Expire(ctx, latestVersionKey, time.Hour*24*30)
+			logrus.Debugf("Telemetry Redis updated: srem=%s member=%s", latestVersionKey, deviceID)
 
-		// Add to outdated set
-		outdatedKey := fmt.Sprintf("%s:clients_outdated:%s", baseKey, dateStr)
-		rdb.SAdd(ctx, outdatedKey, deviceID)
-		rdb.Expire(ctx, outdatedKey, time.Hour*24*30)
-		logrus.Debugf("Telemetry Redis updated: sadd=%s member=%s", outdatedKey, deviceID)
+			// Add to outdated set
+			outdatedKey := fmt.Sprintf("%s:clients_outdated:%s", baseKey, dateStr)
+			pipe.SAdd(ctx, outdatedKey, deviceID)
+			pipe.Expire(ctx, outdatedKey, time.Hour*24*30)
+			logrus.Debugf("Telemetry Redis updated: sadd=%s member=%s", outdatedKey, deviceID)
+			return nil
+		})
+		if err != nil {
+			logrus.Errorf("Error updating telemetry status sets: %v", err)
+		}
 	} else {
-		// Remove from outdated set if present
-		outdatedKey := fmt.Sprintf("%s:clients_outdated:%s", baseKey, dateStr)
-		rdb.SRem(ctx, outdatedKey, deviceID)
-		rdb.Expire(ctx, outdatedKey, time.Hour*24*30)
-		logrus.Debugf("Telemetry Redis updated: srem=%s member=%s", outdatedKey, deviceID)
+		_, err := rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+			// Remove from outdated set if present
+			outdatedKey := fmt.Sprintf("%s:clients_outdated:%s", baseKey, dateStr)
+			pipe.SRem(ctx, outdatedKey, deviceID)
+			pipe.Expire(ctx, outdatedKey, time.Hour*24*30)
+			logrus.Debugf("Telemetry Redis updated: srem=%s member=%s", outdatedKey, deviceID)
 
-		// Add to latest version set
-		latestVersionKey := fmt.Sprintf("%s:clients_using_latest_version:%s", baseKey, dateStr)
-		rdb.SAdd(ctx, latestVersionKey, deviceID)
-		rdb.Expire(ctx, latestVersionKey, time.Hour*24*30)
-		logrus.Debugf("Telemetry Redis updated: sadd=%s member=%s", latestVersionKey, deviceID)
+			// Add to latest version set
+			latestVersionKey := fmt.Sprintf("%s:clients_using_latest_version:%s", baseKey, dateStr)
+			pipe.SAdd(ctx, latestVersionKey, deviceID)
+			pipe.Expire(ctx, latestVersionKey, time.Hour*24*30)
+			logrus.Debugf("Telemetry Redis updated: sadd=%s member=%s", latestVersionKey, deviceID)
+			return nil
+		})
+		if err != nil {
+			logrus.Errorf("Error updating telemetry status sets: %v", err)
+		}
 	}
 }
 

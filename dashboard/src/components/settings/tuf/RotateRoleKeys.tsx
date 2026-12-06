@@ -5,6 +5,7 @@ import { deleteSigningMetadata } from '@/components/settings/tuf/deleteSigningMe
 import { MetadataUpdatePanel } from '@/components/settings/tuf/MetadataUpdatePanel';
 import { Dropdown } from '@/components/common/Dropdown';
 import type { TufMetadata, TufMetadataEnvelope } from '@/components/settings/tuf/types';
+import { BTN_GHOST, BTN_PRIMARY, FIELD_INPUT } from '@/components/common/ui';
 
 interface RotateRoleKeysProps {
   selectedApp: string;
@@ -409,27 +410,29 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
   }
 
   return (
-    <div className="bg-theme-card p-6 rounded-lg border border-theme-card-hover">
+    <div className="bg-theme-card p-6 rounded-lg border border-white/15">
       <button
+        type="button"
         onClick={() => setShowRotateRoleKeys(!showRotateRoleKeys)}
-        className="flex items-center justify-between w-full text-left text-theme-primary hover:text-theme-button-primary transition-colors"
+        aria-expanded={showRotateRoleKeys}
+        className="flex w-full items-center justify-between text-left text-theme-primary transition-colors"
       >
-        <h2 className="text-lg font-bold">Rotate Top-Level Role Keys</h2>
+        <h2 className="text-lg font-bold">Rotate top-level role keys</h2>
         <i className={`fas fa-chevron-${showRotateRoleKeys ? 'up' : 'down'}`}></i>
       </button>
 
       {showRotateRoleKeys && (
-        <div className="mt-6 space-y-6">
-          <div className="p-4 bg-blue-500 bg-opacity-10 border border-blue-500 rounded-lg">
+        <div className="mt-4 space-y-6">
+          <div className="p-4 border border-blue-400/45 bg-violet-950/40 rounded-lg">
             <p className="text-theme-primary text-sm leading-relaxed mb-2">
-              This flow rotates role keys for <code className="bg-theme-input px-1 rounded">timestamp</code>,
-              <code className="bg-theme-input px-1 rounded ml-1">snapshot</code>,
-              <code className="bg-theme-input px-1 rounded ml-1">targets</code> without root key rotation.
+              This flow rotates role keys for <code className="rounded bg-white/10 px-1 text-theme-primary">timestamp</code>,
+              <code className="rounded bg-white/10 px-1 text-theme-primary ml-1">snapshot</code>,
+              <code className="rounded bg-white/10 px-1 text-theme-primary ml-1">targets</code> without root key rotation.
               Root trust remains anchored in root metadata signatures.
             </p>
             <p className="text-theme-primary text-sm leading-relaxed">
               These are online keys: the server holds them and signs with them. The new keys are generated on your
-              offline machine and copied to <code className="bg-theme-input px-1 rounded">ONLINE_KEY_DIR</code>, while the
+              offline machine and copied to <code className="rounded bg-white/10 px-1 text-theme-primary">ONLINE_KEY_DIR</code>, while the
               root keys that authorise the change never leave it.
             </p>
           </div>
@@ -456,7 +459,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
                   min={1}
                   value={keyCount}
                   onChange={(e) => setKeyCount(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                  className="w-full bg-theme-input text-theme-primary border border-theme rounded-lg px-4 py-2"
+                  className={FIELD_INPUT}
                 />
               </div>
               <div>
@@ -467,7 +470,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
                   max={keyCount}
                   value={effectiveThreshold}
                   onChange={(e) => setThreshold(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                  className="w-full bg-theme-input text-theme-primary border border-theme rounded-lg px-4 py-2"
+                  className={FIELD_INPUT}
                 />
               </div>
               <div>
@@ -477,7 +480,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
                   min={0}
                   value={expirationDays}
                   onChange={(e) => setExpirationDays(Math.max(0, parseInt(e.target.value, 10) || 0))}
-                  className="w-full bg-theme-input text-theme-primary border border-theme rounded-lg px-4 py-2"
+                  className={FIELD_INPUT}
                 />
                 <p className="text-xs text-theme-primary opacity-70 mt-1">
                   0 keeps root's current expiry. Any other number is the new lifetime of the <strong>root</strong> metadata
@@ -488,46 +491,46 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
 
             <div>
               <label className="block text-theme-primary mb-2">Run on the offline machine</label>
-              <div className="bg-theme-input rounded-lg p-4 border border-theme">
+              <div className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
                 <pre className="text-sm text-theme-primary overflow-x-auto whitespace-pre-wrap">{rotateCommand}</pre>
                 <div className="mt-2 flex gap-2">
                   <button
                     onClick={() => handleCopyToClipboard(rotateCommand, 'Command copied to clipboard successfully!')}
-                    className="bg-theme-button-primary text-theme-primary px-3 py-1 rounded text-sm hover:bg-theme-button-primary-hover"
+                    className="rounded-md border border-white/25 px-3 py-1 text-sm text-theme-primary transition-colors hover:bg-white/10"
                   >
                     <i className="fas fa-copy mr-1"></i>
-                    Copy Command
+                    Copy command
                   </button>
                 </div>
               </div>
             </div>
 
-            <div className="p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
+            <div className="p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
               <div className="flex items-start">
-                <i className="fas fa-info-circle text-yellow-500 mr-3 mt-0.5 text-xl"></i>
+                <i className="fas fa-info-circle text-amber-300 mr-3 mt-0.5 text-xl"></i>
                 <div className="flex-1">
                   <p className="text-theme-primary text-sm leading-relaxed mb-2">
                     Rotating an online role rewrites root metadata, so the command asks for the root passphrase and signs
                     with the root keys. It writes:
                   </p>
                   <ul className="text-theme-primary text-sm leading-relaxed list-disc list-inside ml-2 space-y-1 mb-3">
-                    <li><code className="bg-theme-input px-1 rounded">out/online-keys/</code> — the new {selectedRole} keys, for Step 2</li>
-                    <li><code className="bg-theme-input px-1 rounded">out/root-metadata.json</code> — the new root metadata, for Step 3</li>
-                    <li><code className="bg-theme-input px-1 rounded">out/signatures/root-old-*.json</code> — the root signatures, for Step 4</li>
+                    <li><code className="rounded bg-white/10 px-1 text-theme-primary">out/online-keys/</code> — the new {selectedRole} keys, for Step 2</li>
+                    <li><code className="rounded bg-white/10 px-1 text-theme-primary">out/root-metadata.json</code> — the new root metadata, for Step 3</li>
+                    <li><code className="rounded bg-white/10 px-1 text-theme-primary">out/signatures/root-old-*.json</code> — the root signatures, for Step 4</li>
                   </ul>
                   <p className="text-theme-primary text-sm leading-relaxed mb-2">
-                    New keys use the key type stored in <code className="bg-theme-input px-1 rounded">tuf-kms.yaml</code>. The expiration is
+                    New keys use the key type stored in <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms.yaml</code>. The expiration is
                     the lifetime of the root metadata this rotation produces, counted from the moment the command runs —
-                    which is why the flag is called <code className="bg-theme-input px-1 rounded">--root-expires</code>.
+                    which is why the flag is called <code className="rounded bg-white/10 px-1 text-theme-primary">--root-expires</code>.
                   </p>
                   <p className="text-theme-primary text-sm leading-relaxed mb-2">
                     It cannot set {selectedRole}'s own lifetime: the server recomputes that from its own settings every time
                     it re-signs, so any value put in the metadata here would last until the next artifact is published.
-                    Change it under <strong>TUF &rarr; Config</strong> instead.
+                    Change it under <strong>Update &rarr; Update TUF config</strong> instead.
                   </p>
                   <p className="text-theme-primary text-sm leading-relaxed">
-                    <strong>Air-gapped machine:</strong> run <code className="bg-theme-input px-1 rounded">tuf-kms fetch</code> where there is
-                    network, carry <code className="bg-theme-input px-1 rounded">trust/</code> over, and add <code className="bg-theme-input px-1 rounded">--trust-dir /media/usb/trust</code>.
+                    <strong>Air-gapped machine:</strong> run <code className="rounded bg-white/10 px-1 text-theme-primary">tuf-kms fetch</code> where there is
+                    network, carry <code className="rounded bg-white/10 px-1 text-theme-primary">trust/</code> over, and add <code className="rounded bg-white/10 px-1 text-theme-primary">--trust-dir /media/usb/trust</code>.
                   </p>
                 </div>
               </div>
@@ -537,7 +540,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
               <button
                 onClick={handleGetCurrentRoot}
                 disabled={!selectedApp || loadingRootMetadata}
-                className="bg-yellow-500 text-black px-4 py-2 rounded-lg hover:bg-yellow-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className={BTN_GHOST}
               >
                 {loadingRootMetadata ? (
                   <>
@@ -554,10 +557,10 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
               {rootMetadata && (
                 <button
                   onClick={handleCopyRootMetadata}
-                  className="bg-theme-button-primary text-theme-primary px-4 py-2 rounded-lg hover:bg-theme-button-primary-hover transition-colors"
+                  className={BTN_GHOST}
                 >
                   <i className="fas fa-copy mr-2"></i>
-                  Copy Root Metadata
+                  Copy root metadata
                 </button>
               )}
             </div>
@@ -568,10 +571,10 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
                   className="text-theme-primary hover:text-theme-button-primary mb-2 flex items-center"
                 >
                   <i className={`fas fa-chevron-${showRootMetadataStep1 ? 'up' : 'down'} mr-2`}></i>
-                  Current Root Metadata {showRootMetadataStep1 ? '(click to hide)' : '(click to expand)'}
+                  Current root metadata {showRootMetadataStep1 ? '(click to hide)' : '(click to expand)'}
                 </button>
                 {showRootMetadataStep1 && (
-                  <div className="bg-theme-input rounded-lg p-4 border border-theme">
+                  <div className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
                     <pre className="text-sm text-theme-primary overflow-x-auto whitespace-pre-wrap">
                       {JSON.stringify(rootMetadata, null, 2)}
                     </pre>
@@ -585,10 +588,10 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
           <div className="space-y-4">
             <div className="p-4 bg-red-500 bg-opacity-10 border border-red-500 rounded-lg">
               <div className="flex items-start">
-                <i className="fas fa-exclamation-triangle text-red-500 mr-3 mt-0.5 text-xl"></i>
+                <i className="fas fa-exclamation-triangle text-red-300 mr-3 mt-0.5 text-xl"></i>
                 <div className="flex-1">
                   <p className="text-theme-primary text-sm leading-relaxed">
-                    Copy <code className="bg-theme-input px-1 rounded">out/online-keys/*</code> into <code className="bg-theme-input px-1 rounded">ONLINE_KEY_DIR/&lt;admin&gt;/&lt;app&gt;/</code> on
+                    Copy <code className="rounded bg-white/10 px-1 text-theme-primary">out/online-keys/*</code> into <code className="rounded bg-white/10 px-1 text-theme-primary">ONLINE_KEY_DIR/&lt;admin&gt;/&lt;app&gt;/</code> on
                     the faynosync API server <strong>before</strong> submitting the metadata below. Once the new root metadata is
                     accepted, the server is expected to sign {selectedRole} with the new key — without the key file it cannot.
                   </p>
@@ -599,9 +602,9 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
 
           <h2 className="text-lg font-bold text-theme-primary">Step 3: Submit metadata</h2>
           <div className="space-y-4">
-            <div className="p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
+            <div className="p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
               <p className="text-theme-primary text-sm leading-relaxed">
-                Paste the contents of <code className="bg-theme-input px-1 rounded">out/root-metadata.json</code> here.
+                Paste the contents of <code className="rounded bg-white/10 px-1 text-theme-primary">out/root-metadata.json</code> here.
               </p>
             </div>
             <textarea
@@ -612,15 +615,15 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
               }}
               placeholder="Paste the contents of out/root-metadata.json here..."
               rows={8}
-              className={`w-full bg-theme-input text-theme-primary border rounded-lg px-4 py-2 font-mono text-sm ${
-                metadataPayloadError ? 'border-red-500' : 'border-theme'
+              className={`w-full rounded-lg border bg-violet-950/30 px-3 py-2 font-mono text-sm text-theme-primary placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-theme-focus ${
+                metadataPayloadError ? 'border-red-500' : 'border-white/15'
               }`}
             />
-            {metadataPayloadError && <p className="text-red-500 text-sm">{metadataPayloadError}</p>}
+            {metadataPayloadError && <p className="text-red-300 text-sm">{metadataPayloadError}</p>}
             <button
               onClick={handleSubmitMetadata}
               disabled={!selectedApp || !metadataPayload.trim() || submittingMetadata}
-              className="bg-yellow-500 text-black px-4 py-2 rounded-lg hover:bg-yellow-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className={BTN_PRIMARY}
             >
               {submittingMetadata ? (
                 <>
@@ -630,17 +633,17 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
               ) : (
                 <>
                   <i className="fas fa-paper-plane mr-2"></i>
-                  Submit Metadata
+                  Submit metadata
                 </>
               )}
             </button>
           </div>
 
           <h2 className="text-lg font-bold text-theme-primary">Step 4: Submit signatures</h2>
-          <div className="p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
+          <div className="p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
             <p className="text-theme-primary text-sm leading-relaxed mb-2">
-              Submit the files from <code className="bg-theme-input px-1 rounded">out/signatures/</code> one at a time. Only the
-              current root keys sign here, so there are no <code className="bg-theme-input px-1 rounded">root-new-*</code> files —
+              Submit the files from <code className="rounded bg-white/10 px-1 text-theme-primary">out/signatures/</code> one at a time. Only the
+              current root keys sign here, so there are no <code className="rounded bg-white/10 px-1 text-theme-primary">root-new-*</code> files —
               the root keys themselves are not changing.
             </p>
             <p className="text-theme-primary text-sm leading-relaxed">
@@ -656,33 +659,33 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
               }}
               placeholder='Paste signature JSON here (e.g., {"keyid": "...", "sig": "..."})'
               rows={6}
-              className={`w-full bg-theme-input text-theme-primary border rounded-lg px-4 py-2 font-mono text-sm ${
-                signaturePayloadError ? 'border-red-500' : 'border-theme'
+              className={`w-full rounded-lg border bg-violet-950/30 px-3 py-2 font-mono text-sm text-theme-primary placeholder:text-white/40 focus:outline-none focus:ring-2 focus:ring-theme-focus ${
+                signaturePayloadError ? 'border-red-500' : 'border-white/15'
               }`}
             />
-            {signaturePayloadError && <p className="text-red-500 text-sm">{signaturePayloadError}</p>}
+            {signaturePayloadError && <p className="text-red-300 text-sm">{signaturePayloadError}</p>}
 
             {signatureStatus === 'success' && (
-              <div className="p-4 bg-green-500 bg-opacity-10 border border-green-500 rounded-lg">
-                <p className="text-green-500 font-semibold">Metadata update finished successfully.</p>
+              <div className="p-4 border border-green-500/45 bg-violet-950/40 rounded-lg">
+                <p className="text-green-300 font-semibold">Metadata update finished successfully.</p>
               </div>
             )}
 
             {signatureStatus === 'partial' && (
-              <div className="p-4 bg-blue-500 bg-opacity-10 border border-blue-500 rounded-lg">
-                <p className="text-blue-500 font-semibold">Signature added successfully.</p>
+              <div className="p-4 border border-blue-400/45 bg-violet-950/40 rounded-lg">
+                <p className="text-blue-300 font-semibold">Signature added successfully.</p>
               </div>
             )}
 
             {signatureStatus === 'threshold' && (
-              <div className="p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
-                <p className="text-yellow-500 font-semibold">Threshold not met.</p>
+              <div className="p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
+                <p className="text-amber-300 font-semibold">Threshold not met.</p>
               </div>
             )}
 
             {signatureStatus === 'error' && (
               <div className="p-4 bg-red-500 bg-opacity-10 border border-red-500 rounded-lg">
-                <p className="text-red-500 font-semibold mb-2">Error submitting signature</p>
+                <p className="text-red-300 font-semibold mb-2">Error submitting signature</p>
                 <p className="text-theme-primary text-sm font-mono">{signatureErrorMessage}</p>
               </div>
             )}
@@ -691,7 +694,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
               <button
                 onClick={handleSubmitSignature}
                 disabled={!selectedApp || !signaturePayload.trim() || submittingSignature}
-                className="bg-yellow-500 text-black px-4 py-2 rounded-lg hover:bg-yellow-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className={BTN_PRIMARY}
               >
                 {submittingSignature ? (
                   <>
@@ -701,7 +704,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
                 ) : (
                   <>
                     <i className="fas fa-paper-plane mr-2"></i>
-                    Submit Signature
+                    Submit signature
                   </>
                 )}
               </button>
@@ -709,7 +712,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
               <button
                 onClick={handleCheckMetadataStatus}
                 disabled={!selectedApp || checkingMetadataStatus}
-                className="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className={BTN_GHOST}
               >
                 {checkingMetadataStatus ? (
                   <>
@@ -719,7 +722,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
                 ) : (
                   <>
                     <i className="fas fa-check-circle mr-2"></i>
-                    Check Status
+                    Check status
                   </>
                 )}
               </button>
@@ -727,7 +730,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
               <button
                 onClick={handleGetCurrentRoot}
                 disabled={!selectedApp || loadingRootMetadata}
-                className="bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className={BTN_GHOST}
               >
                 {loadingRootMetadata ? (
                   <>
@@ -768,10 +771,10 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
                   className="text-theme-primary hover:text-theme-button-primary mb-2 flex items-center"
                 >
                   <i className={`fas fa-chevron-${showRootMetadataStep4 ? 'up' : 'down'} mr-2`}></i>
-                  Current Root Metadata {showRootMetadataStep4 ? '(click to hide)' : '(click to expand)'}
+                  Current root metadata {showRootMetadataStep4 ? '(click to hide)' : '(click to expand)'}
                 </button>
                 {showRootMetadataStep4 && (
-                  <div className="bg-theme-input rounded-lg p-4 border border-theme">
+                  <div className="rounded-lg border border-white/15 bg-violet-950/30 p-4">
                     <pre className="text-sm text-theme-primary overflow-x-auto whitespace-pre-wrap">
                       {JSON.stringify(rootMetadata, null, 2)}
                     </pre>
@@ -781,23 +784,23 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
             )}
 
             {metadataStatusResult === 'finished' && (
-              <div className="p-4 bg-green-500 bg-opacity-10 border border-green-500 rounded-lg">
-                <p className="text-green-500 font-semibold">Metadata update finished.</p>
+              <div className="p-4 border border-green-500/45 bg-violet-950/40 rounded-lg">
+                <p className="text-green-300 font-semibold">Metadata update finished.</p>
               </div>
             )}
             {metadataStatusResult === 'threshold-not-met' && (
-              <div className="p-4 bg-yellow-500 bg-opacity-10 border border-yellow-500 rounded-lg">
-                <p className="text-yellow-500 font-semibold">Threshold not reached yet.</p>
+              <div className="p-4 border border-amber-500/45 bg-violet-950/40 rounded-lg">
+                <p className="text-amber-300 font-semibold">Threshold not reached yet.</p>
               </div>
             )}
             {metadataStatusResult === 'in-progress' && (
-              <div className="p-4 bg-blue-500 bg-opacity-10 border border-blue-500 rounded-lg">
-                <p className="text-blue-500 font-semibold">Metadata update in progress.</p>
+              <div className="p-4 border border-blue-400/45 bg-violet-950/40 rounded-lg">
+                <p className="text-blue-300 font-semibold">Metadata update in progress.</p>
               </div>
             )}
             {metadataStatusResult === 'error' && (
               <div className="p-4 bg-red-500 bg-opacity-10 border border-red-500 rounded-lg">
-                <p className="text-red-500 font-semibold">Error checking status.</p>
+                <p className="text-red-300 font-semibold">Error checking status.</p>
               </div>
             )}
           </div>
@@ -805,25 +808,25 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
           <h2 className="text-lg font-bold text-theme-primary">Step 5: Update metadata files</h2>
           <MetadataUpdatePanel
             onUpdateMetadata={onUpdateMetadata}
-            title="Update Metadata Files"
+            title="Update metadata files"
             description="Required, not optional: until the server re-signs with the new key, the repository keeps serving the rotated role signed by the old one, and clients fail verification. Select which roles to update, or leave all unchecked to update all roles (timestamp, targets, snapshot)."
           />
 
           <h2 className="text-lg font-bold text-theme-primary">Step 6: Promote the new keys</h2>
           <div className="space-y-4">
-            <div className="p-4 bg-blue-500 bg-opacity-10 border border-blue-500 rounded-lg">
+            <div className="p-4 border border-blue-400/45 bg-violet-950/40 rounded-lg">
               <p className="text-theme-primary text-sm leading-relaxed mb-2">
                 Once the dashboard reports the update finished, run this on the machine that holds the keys:
               </p>
-              <div className="bg-theme-input rounded-lg p-3 mb-3 font-mono text-xs text-theme-primary overflow-x-auto">
+              <div className="rounded-lg border border-white/15 bg-violet-950/50 p-3 mb-3 font-mono text-xs text-theme-primary overflow-x-auto">
                 <div className="whitespace-pre">tuf-kms fetch</div>
               </div>
               <p className="text-theme-primary text-sm leading-relaxed">
                 It re-verifies the repository and reconciles the keystore against it: the new {selectedRole} keys go from
                 pending to active, the keys they replaced become retired, and thresholds are re-read. Nothing is promoted
                 until the repository actually serves them, so a submission that never landed cannot leave the keystore out
-                of sync. It also names the replaced keys to delete from <code className="bg-theme-input px-1 rounded">ONLINE_KEY_DIR</code>,
-                and clears <code className="bg-theme-input px-1 rounded">out/</code>, which by then holds a spent submission
+                of sync. It also names the replaced keys to delete from <code className="rounded bg-white/10 px-1 text-theme-primary">ONLINE_KEY_DIR</code>,
+                and clears <code className="rounded bg-white/10 px-1 text-theme-primary">out/</code>, which by then holds a spent submission
                 and private keys with no reason to stay on disk.
               </p>
             </div>

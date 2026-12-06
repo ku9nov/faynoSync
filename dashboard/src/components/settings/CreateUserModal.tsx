@@ -256,7 +256,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
     return id;
   };
 
-  const backdropProps = useBackdropClose(onClose);
+  const backdropProps = useBackdropClose(onClose, isOpen);
 
   if (!isOpen) return null;
 
@@ -266,7 +266,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
       <div className={`${MODAL_OVERLAY} z-[10000] min-h-screen overflow-y-auto p-4`} {...backdropProps}>
         <div className={`${MODAL_SURFACE} w-full max-w-4xl max-h-[90vh] overflow-y-auto`}>
           <div className={MODAL_HEADER}>
-            <h2 className={MODAL_TITLE}>Create user</h2>
+            <h2 id={backdropProps['aria-labelledby']} className={MODAL_TITLE}>Create user</h2>
             <button onClick={onClose} className={MODAL_CLOSE} aria-label="Close">
               <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
@@ -321,7 +321,7 @@ export const CreateUserModal: React.FC<CreateUserModalProps> = ({
             </div>
             
             <div>
-              <h3 className='text-lg font-bold mb-3 text-theme-primary'>Default Permissions</h3>
+              <h3 className='text-lg font-bold mb-3 text-theme-primary'>Default permissions</h3>
               
               <div className='mb-4'>
                 <h4 className={`${SECTION_LABEL} mb-2`}>Apps</h4>

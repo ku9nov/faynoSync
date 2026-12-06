@@ -153,7 +153,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
           </svg>
         </button>
 
-        <h2 className="mb-6 text-2xl font-bold text-theme-primary">Profile</h2>
+        <h2 id={backdropProps['aria-labelledby']} className="mb-6 text-2xl font-bold text-theme-primary">Profile</h2>
 
         {userData && (
           <div className="mb-6">
@@ -241,10 +241,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
                     {isUpdatingAdmin ? (
                       <>
                         <i className="fas fa-spinner fa-spin"></i>
-                        Changing Password...
+                        Changing password...
                       </>
                     ) : (
-                      'Change Password'
+                      'Change password'
                     )}
                   </button>
                 </form>
@@ -261,7 +261,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
                           <th className="px-4 py-2 text-left">Create</th>
                           <th className="px-4 py-2 text-left">Edit</th>
                           <th className="px-4 py-2 text-left">Delete</th>
-                          <th className="px-4 py-2 text-left">Allowed Items</th>
+                          <th className="px-4 py-2 text-left">Allowed items</th>
                         </tr>
                       </thead>
                       <tbody>

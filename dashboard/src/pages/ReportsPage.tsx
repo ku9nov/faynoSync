@@ -18,7 +18,6 @@ import { DeleteReportConfirmationModal } from '@/components/modals/DeleteReportC
 import { EditReportGroupModal } from '@/components/modals/EditReportGroupModal';
 import { useToast } from '@/hooks/useToast';
 import DatePicker from 'react-datepicker';
-import 'react-datepicker/dist/react-datepicker.css';
 import '@/styles/cards.css';
 import { Dropdown } from '@/components/common/Dropdown';
 import { DROPDOWN_MENU_STYLE, FIELD_INPUT, FIELD_LABEL } from '@/components/common/ui';
@@ -266,7 +265,7 @@ export const ReportsPage = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
               <FilterSelect
                 label="Application"
                 value={filters.app ?? ''}
@@ -307,7 +306,7 @@ export const ReportsPage = () => {
                 />
               </div>
               <FilterSelect
-                label="Event Type"
+                label="Event type"
                 value={filters.type ?? ''}
                 anyLabel="Any event type"
                 options={EVENT_TYPES}
@@ -333,7 +332,7 @@ export const ReportsPage = () => {
               </div>
 
               <div>
-                <label className={FIELD_LABEL}>Last Seen From</label>
+                <label className={FIELD_LABEL}>Last seen from</label>
                 <DatePicker
                   selected={fromDate}
                   onChange={handleFromChange}
@@ -343,12 +342,13 @@ export const ReportsPage = () => {
                   placeholderText="Start date"
                   isClearable
                   className={FIELD_INPUT}
+                  wrapperClassName="w-full"
                   calendarClassName="react-datepicker"
                   popperClassName="z-[90]"
                 />
               </div>
               <div>
-                <label className={FIELD_LABEL}>Last Seen To</label>
+                <label className={FIELD_LABEL}>Last seen to</label>
                 <DatePicker
                   selected={toDate}
                   onChange={handleToChange}
@@ -359,6 +359,7 @@ export const ReportsPage = () => {
                   placeholderText="End date"
                   isClearable
                   className={FIELD_INPUT}
+                  wrapperClassName="w-full"
                   calendarClassName="react-datepicker"
                   popperClassName="z-[90]"
                 />
@@ -391,10 +392,10 @@ export const ReportsPage = () => {
                       <th className="px-3 py-2 text-left">System</th>
                       <th className="px-3 py-2 text-left">Event</th>
                       <th className="px-3 py-2 text-center">Occurrences</th>
-                      <th className="px-3 py-2 text-left">First Seen</th>
-                      <th className="px-3 py-2 text-left">Last Seen</th>
+                      <th className="px-3 py-2 text-left">First seen</th>
+                      <th className="px-3 py-2 text-left">Last seen</th>
                       <th className="px-3 py-2 text-center">Status</th>
-                      <th className="px-3 py-2 text-left">Tags / Note</th>
+                      <th className="px-3 py-2 text-left">Tags / note</th>
                       <th className="px-3 py-2 text-center">Details</th>
                       <th className="px-3 py-2 text-center">Actions</th>
                     </tr>

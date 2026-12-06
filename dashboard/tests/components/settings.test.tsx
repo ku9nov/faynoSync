@@ -40,7 +40,7 @@ describe('settings tabs', () => {
   it('navigates between tabs', async () => {
     const { user } = renderSettings();
     await screen.findByTitle('dev');
-    await user.click(screen.getByRole('button', { name: 'CI/CD Tokens' }));
+    await user.click(screen.getByRole('button', { name: 'CI/CD tokens' }));
     expect(currentLocation()).toBe('/settings/tokens');
   });
 });
@@ -67,7 +67,7 @@ describe('users', () => {
 
     const allowedButtons = within(userRow()).getAllByRole('button').filter((b) => b.querySelector('.fa-search'));
     await user.click(allowedButtons[1]);
-    expect(screen.getByRole('heading', { name: 'Allowed Channels' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Allowed channels' })).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: 'nightly' }));
     await user.click(screen.getByRole('button', { name: 'Update list' }));
 
@@ -133,8 +133,8 @@ describe('users', () => {
     server.use(route('post', '/user/create', () => HttpResponse.json({})));
     const { user } = renderSettings();
     await screen.findByTitle('dev');
-    await user.click(screen.getByRole('button', { name: 'Create User' }));
-    const create = screen.getByRole('button', { name: 'Create user' });
+    await user.click(screen.getByRole('button', { name: 'Create user' }));
+    const create = within(screen.getByRole('dialog')).getByRole('button', { name: 'Create user' });
     expect(create).toBeDisabled();
     await user.type(screen.getAllByPlaceholderText('Enter username').pop()!, 'qa');
     await user.click(screen.getByRole('button', { name: 'Generate' }));
@@ -162,7 +162,7 @@ describe('users', () => {
     server.use(route('post', '/user/create', () => HttpResponse.json({})));
     const { user } = renderSettings();
     await screen.findByTitle('dev');
-    await user.click(screen.getByRole('button', { name: 'Create User' }));
+    await user.click(screen.getByRole('button', { name: 'Create user' }));
     await user.type(screen.getAllByPlaceholderText('Enter username').pop()!, 'ops');
     await user.type(document.querySelector('input[placeholder="Enter password"]') as HTMLInputElement, 'pw-123456');
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
@@ -188,7 +188,7 @@ describe('users', () => {
     await user.click(within(within(section('Apps')).getByText('alpha')).getByRole('button', { name: 'Remove' }));
     expect(within(section('Platforms')).getByText('windows')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Create user' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create user' }));
     await waitFor(() => expect(lastCall('POST', '/user/create')).toBeDefined());
     expect(lastCall('POST', '/user/create').json).toEqual({
       username: 'ops',
@@ -205,9 +205,9 @@ describe('users', () => {
   it('cancels user creation without a request', async () => {
     const { user } = renderSettings();
     await screen.findByTitle('dev');
-    await user.click(screen.getByRole('button', { name: 'Create User' }));
+    await user.click(screen.getByRole('button', { name: 'Create user' }));
     await user.type(screen.getAllByPlaceholderText('Enter username').pop()!, '   ');
-    expect(screen.getByRole('button', { name: 'Create user' })).toBeDisabled();
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create user' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('heading', { name: 'Create user' })).toBeNull();
     expect(callsTo('POST', '/user/create')).toHaveLength(0);
@@ -217,12 +217,21 @@ describe('users', () => {
     server.use(route('post', '/user/create', () => HttpResponse.json({ error: 'exists' }, { status: 409 })));
     const { user } = renderSettings();
     await screen.findByTitle('dev');
-    await user.click(screen.getByRole('button', { name: 'Create User' }));
+    await user.click(screen.getByRole('button', { name: 'Create user' }));
     await user.type(screen.getAllByPlaceholderText('Enter username').pop()!, 'dev');
     await user.type(document.querySelector('input[placeholder="Enter password"]') as HTMLInputElement, 'pw123456');
-    await user.click(screen.getByRole('button', { name: 'Create user' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create user' }));
     expect(await screen.findByText('exists')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Create user' })).toBeInTheDocument();
+  });
+
+  it('closes the allowed items picker on Escape and names each button with its count', async () => {
+    const { user } = renderSettings();
+    await screen.findByTitle('dev');
+    await user.click(within(userRow()).getByRole('button', { name: 'dev: allowed apps (1)' }));
+    expect(screen.getByRole('heading', { name: 'Allowed apps' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('heading', { name: 'Allowed apps' })).toBeNull();
   });
 
   it('edits allowed apps, platforms and architectures through the picker', async () => {
@@ -231,12 +240,12 @@ describe('users', () => {
     await screen.findByTitle('dev');
     const allowed = () => within(userRow()).getAllByRole('button').filter((b) => b.querySelector('.fa-search'));
     await user.click(allowed()[0]);
-    expect(screen.getByRole('heading', { name: 'Allowed Apps' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Allowed apps' })).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: 'alpha' }));
     await user.click(screen.getByRole('checkbox', { name: 'beta' }));
     await user.click(screen.getByRole('button', { name: 'Update list' }));
     await user.click(allowed()[2]);
-    expect(screen.getByRole('heading', { name: 'Allowed Platforms' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Allowed platforms' })).toBeInTheDocument();
     await user.click(screen.getByRole('checkbox', { name: 'linux' }));
     await user.click(screen.getByRole('button', { name: 'Update list' }));
     await user.click(allowed()[3]);

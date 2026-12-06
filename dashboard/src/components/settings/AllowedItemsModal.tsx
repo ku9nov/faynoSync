@@ -52,7 +52,7 @@ export const AllowedItemsModal: React.FC<AllowedItemsModalProps> = ({
     setSelected(items.map((item) => item.id));
   };
 
-  const backdropProps = useBackdropClose(onClose);
+  const backdropProps = useBackdropClose(onClose, isOpen);
 
   if (!isOpen) return null;
 
@@ -66,7 +66,7 @@ export const AllowedItemsModal: React.FC<AllowedItemsModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-4 border-b border-white/15 p-4">
-          <h2 className={MODAL_TITLE}>{title}</h2>
+          <h2 id={backdropProps['aria-labelledby']} className={MODAL_TITLE}>{title}</h2>
           <button onClick={onClose} className={MODAL_CLOSE} aria-label="Close">
             <i className="fas fa-times text-xl"></i>
           </button>

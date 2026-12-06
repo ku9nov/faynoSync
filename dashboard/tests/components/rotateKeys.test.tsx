@@ -55,7 +55,7 @@ describe('RotateRootKeys', () => {
   const open = async () => {
     const p = props();
     const utils = renderWithProviders(<RotateRootKeys {...p} />);
-    await utils.user.click(screen.getByRole('heading', { name: 'Rotate Root Keys' }));
+    await utils.user.click(screen.getByRole('heading', { name: 'Rotate root keys' }));
     return { ...utils, ...p };
   };
 
@@ -73,7 +73,7 @@ describe('RotateRootKeys', () => {
     const { user, onSaveToHistory } = await open();
     const newRoot = { signed: { ...root.signed, version: 6 } };
     await paste(user, screen.getByPlaceholderText(/root-metadata.json/), JSON.stringify(newRoot));
-    await user.click(screen.getByRole('button', { name: /Submit Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Submit metadata/ }));
     expect(await screen.findByText('Metadata submitted successfully!')).toBeInTheDocument();
     expect(lastCall('POST', '/tuf/v1/metadata').json).toEqual({ metadata: { root: newRoot } });
     expect(onSaveToHistory).toHaveBeenCalledWith(expect.objectContaining({ operation: 'root-meta-update', taskId: 'rot-1' }));
@@ -93,7 +93,7 @@ describe('RotateRootKeys', () => {
     );
     const { user } = await open();
     await paste(user, screen.getByPlaceholderText(/Paste signature JSON here/), '{"keyid":"aaaaaaaaaaaa","sig":"s"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
     expect(await screen.findByText('1 / 4')).toBeInTheDocument();
     expect(screen.getByText('3 more signatures required')).toBeInTheDocument();
     expect(screen.getByText('1 more needed')).toBeInTheDocument();
@@ -108,14 +108,14 @@ describe('RotateRootKeys', () => {
     server.use(route('post', '/tuf/v1/metadata/sign', () => HttpResponse.json({ error: 'No metadata pending signing available' }, { status: 404 })));
     const { user } = await open();
     await paste(user, screen.getByPlaceholderText(/Paste signature JSON here/), '{"keyid":"a","sig":"s"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
     expect(await screen.findByText('Metadata update finished! Root keys rotation completed successfully.')).toBeInTheDocument();
   });
 
   it('refuses signatures without keyid/sig', async () => {
     const { user } = await open();
     await paste(user, screen.getByPlaceholderText(/Paste signature JSON here/), '{"sig":"s"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
     expect(screen.getAllByText('Signature must contain keyid and sig fields').length).toBeGreaterThan(0);
     expect(callsTo('POST', '/tuf/v1/metadata/sign')).toHaveLength(0);
   });
@@ -125,7 +125,7 @@ describe('RotateRoleKeys', () => {
   const open = async () => {
     const p = { ...props(), onUpdateMetadata: vi.fn() };
     const utils = renderWithProviders(<RotateRoleKeys {...p} />);
-    await utils.user.click(screen.getByRole('heading', { name: 'Rotate Top-Level Role Keys' }));
+    await utils.user.click(screen.getByRole('heading', { name: 'Rotate top-level role keys' }));
     return { ...utils, ...p };
   };
 
@@ -151,7 +151,7 @@ describe('RotateRoleKeys', () => {
     server.use(route('post', '/tuf/v1/metadata', () => HttpResponse.json({ data: { task_id: 'role-1' } })));
     const { user, onSaveToHistory } = await open();
     await paste(user, screen.getByPlaceholderText(/root-metadata.json/), '{"signed":{"version":6}}');
-    await user.click(screen.getByRole('button', { name: /Submit Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Submit metadata/ }));
     expect(await screen.findByText('Metadata submitted successfully!')).toBeInTheDocument();
     expect(lastCall('POST', '/tuf/v1/metadata').json).toEqual({ metadata: { root: { signed: { version: 6 } } } });
     expect(onSaveToHistory).toHaveBeenCalledWith(expect.objectContaining({ taskId: 'role-1' }));
@@ -161,7 +161,7 @@ describe('RotateRoleKeys', () => {
     server.use(route('post', '/tuf/v1/metadata/sign', () => HttpResponse.json({ error: 'new root not signed by trusted root' }, { status: 400 })));
     const { user } = await open();
     await paste(user, screen.getByPlaceholderText(/Paste signature JSON here/), '{"keyid":"a","sig":"s"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
     expect(await screen.findByText('Threshold not met')).toBeInTheDocument();
     expect(lastCall('POST', '/tuf/v1/metadata/sign').json).toEqual({ role: 'root', signature: { keyid: 'a', sig: 's' } });
   });
@@ -171,7 +171,7 @@ describe('RotateDelegatedKeys', () => {
   const open = async () => {
     const p = props();
     const utils = renderWithProviders(<RotateDelegatedKeys {...p} />);
-    await utils.user.click(screen.getByRole('heading', { name: 'Rotate Delegated Role Keys' }));
+    await utils.user.click(screen.getByRole('heading', { name: 'Rotate delegated role keys' }));
     return { ...utils, ...p };
   };
 
@@ -223,7 +223,7 @@ describe('RotateDelegatedKeys', () => {
     const { user, onSaveToHistory } = await open();
     const request = { role: 'default', keys: [{ keyid: 'n1' }], threshold: 1 };
     await paste(user, screen.getByPlaceholderText(/delegated-rotation-request.json/), JSON.stringify(request));
-    await user.click(screen.getByRole('button', { name: /Stage Delegated Rotation/ }));
+    await user.click(screen.getByRole('button', { name: /Stage delegated rotation/ }));
     expect(await screen.findByText('Delegated rotation staged successfully!')).toBeInTheDocument();
     expect(lastCall('POST', '/tuf/v1/metadata/delegated/rotate').json).toEqual(request);
     expect(onSaveToHistory).toHaveBeenCalledWith(expect.objectContaining({ operation: 'metadata-update', taskId: 'del-rot-1' }));
@@ -234,7 +234,7 @@ describe('RotateDelegatedKeys', () => {
     const { user } = await open();
     const payload = { role: 'targets', signature: { keyid: 't1', sig: 'x' } };
     await paste(user, screen.getByPlaceholderText(/Paste sign payload JSON/), JSON.stringify(payload));
-    await user.click(screen.getByRole('button', { name: /Submit Sign Payload/ }));
+    await user.click(screen.getByRole('button', { name: /Submit sign payload/ }));
     expect(await screen.findByText('Threshold not met yet. Continue submitting required signatures.')).toBeInTheDocument();
     expect(lastCall('POST', '/tuf/v1/metadata/sign').json).toEqual(payload);
   });
@@ -243,14 +243,14 @@ describe('RotateDelegatedKeys', () => {
     server.use(route('post', '/tuf/v1/metadata/sign', () => HttpResponse.json({ message: 'Signing complete' })));
     const { user } = await open();
     await paste(user, screen.getByPlaceholderText(/Paste sign payload JSON/), '{}');
-    await user.click(screen.getByRole('button', { name: /Submit Sign Payload/ }));
+    await user.click(screen.getByRole('button', { name: /Submit sign payload/ }));
     expect((await screen.findAllByText('Signing complete')).length).toBeGreaterThan(0);
   });
 
   it('rejects invalid request JSON', async () => {
     const { user } = await open();
     await paste(user, screen.getByPlaceholderText(/delegated-rotation-request.json/), '{nope');
-    await user.click(screen.getByRole('button', { name: /Stage Delegated Rotation/ }));
+    await user.click(screen.getByRole('button', { name: /Stage delegated rotation/ }));
     expect(screen.getByText('Invalid JSON format')).toBeInTheDocument();
     expect(callsTo('POST', '/tuf/v1/metadata/delegated/rotate')).toHaveLength(0);
   });
@@ -260,23 +260,23 @@ describe('RotateRootKeys status and cleanup', () => {
   const open = async () => {
     const p = props();
     const utils = renderWithProviders(<RotateRootKeys {...p} />);
-    await utils.user.click(screen.getByRole('heading', { name: 'Rotate Root Keys' }));
+    await utils.user.click(screen.getByRole('heading', { name: 'Rotate root keys' }));
     return { ...utils, ...p };
   };
   const submitSignature = async (user: UserEvent) => {
     await paste(user, screen.getByPlaceholderText(/Paste signature JSON here/), '{"keyid":"a","sig":"s"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
   };
 
   it('auto-loads the trusted root and copies it', async () => {
     server.use(route('get', '/tuf/v1/metadata/root', () => HttpResponse.json({ data: { trusted_root: JSON.stringify({ data: { trusted_root: root } }) } })));
     const { user } = await open();
-    const [expand] = await screen.findAllByRole('button', { name: /Current Root Metadata \(click to expand\)/ });
+    const [expand] = await screen.findAllByRole('button', { name: /Current root metadata \(click to expand\)/ });
     expect(Object.fromEntries(lastCall('GET', '/tuf/v1/metadata/root').query)).toEqual({ appName: 'beta' });
     await user.click(expand);
     expect(screen.getByText(/"version": 5/, { selector: 'pre' })).toBeInTheDocument();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getAllByRole('button', { name: /Copy Root Metadata/ })[0]);
+    await user.click(screen.getAllByRole('button', { name: /Copy root metadata/ })[0]);
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(root, null, 2));
     expect(await screen.findByText('Root metadata copied to clipboard successfully!')).toBeInTheDocument();
   });
@@ -284,7 +284,7 @@ describe('RotateRootKeys status and cleanup', () => {
   it('copies the rotate command', async () => {
     const { user } = await open();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getByRole('button', { name: /Copy Command/ }));
+    await user.click(screen.getByRole('button', { name: /Copy command/ }));
     expect(writeText).toHaveBeenCalledWith('tuf-kms rotate root \\\n  --keys 2 \\\n  --root-expires 364');
   });
 
@@ -295,7 +295,7 @@ describe('RotateRootKeys status and cleanup', () => {
     expect(screen.queryByText('root unavailable')).not.toBeInTheDocument();
     await user.click(screen.getAllByRole('button', { name: /Get current root/ })[0]);
     expect(await screen.findByText('root unavailable')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Current Root Metadata/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Current root metadata/ })).not.toBeInTheDocument();
   });
 
   it('rejects a root response without trusted_root', async () => {
@@ -309,7 +309,7 @@ describe('RotateRootKeys status and cleanup', () => {
     server.use(route('post', '/tuf/v1/metadata', () => HttpResponse.json({ message: 'version must increase' }, { status: 400 })));
     const { user, onSaveToHistory, onCheckTufTasks } = await open();
     await paste(user, screen.getByPlaceholderText(/root-metadata.json/), '{"signed":{}}');
-    await user.click(screen.getByRole('button', { name: /Submit Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Submit metadata/ }));
     expect(await screen.findByText('version must increase')).toBeInTheDocument();
     expect(onSaveToHistory).toHaveBeenCalledWith(expect.objectContaining({ operation: 'root-meta-update', status: 'failed' }));
     vi.advanceTimersByTime(1500);
@@ -320,7 +320,7 @@ describe('RotateRootKeys status and cleanup', () => {
     server.use(route('post', '/tuf/v1/metadata', () => HttpResponse.json({ data: { task_id: 'rot-2' } })));
     const { user, onCheckTufTasks } = await open();
     await paste(user, screen.getByPlaceholderText(/root-metadata.json/), '{}');
-    await user.click(screen.getByRole('button', { name: /Submit Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Submit metadata/ }));
     await screen.findByText('Metadata submitted successfully!');
     expect(onCheckTufTasks).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1000);
@@ -330,7 +330,7 @@ describe('RotateRootKeys status and cleanup', () => {
   it('requires a payload and valid JSON before submitting metadata', async () => {
     const { user } = await open();
     await paste(user, screen.getByPlaceholderText(/root-metadata.json/), '{bad');
-    await user.click(screen.getByRole('button', { name: /Submit Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Submit metadata/ }));
     expect(screen.getByText('Invalid JSON format')).toBeInTheDocument();
     expect(callsTo('POST', '/tuf/v1/metadata')).toHaveLength(0);
   });
@@ -386,7 +386,7 @@ describe('RotateRootKeys status and cleanup', () => {
   ])('checks signing status %j (%i)', async (body, status, banner) => {
     signStatus(body, status);
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /Check Status/ }));
+    await user.click(screen.getByRole('button', { name: /Check status/ }));
     expect(await screen.findByText(banner, { selector: 'p' })).toBeInTheDocument();
     expect(Object.fromEntries(lastCall('GET', '/tuf/v1/metadata/sign').query)).toEqual({ appName: 'beta' });
   });
@@ -437,12 +437,12 @@ describe('RotateRoleKeys status and cleanup', () => {
   const open = async () => {
     const p = { ...props(), onUpdateMetadata: vi.fn() };
     const utils = renderWithProviders(<RotateRoleKeys {...p} />);
-    await utils.user.click(screen.getByRole('heading', { name: 'Rotate Top-Level Role Keys' }));
+    await utils.user.click(screen.getByRole('heading', { name: 'Rotate top-level role keys' }));
     return { ...utils, ...p };
   };
   const submitSignature = async (user: UserEvent) => {
     await paste(user, screen.getByPlaceholderText(/Paste signature JSON here/), '{"keyid":"a","sig":"s"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
   };
 
   it('omits --root-expires when days is zero and copies the command', async () => {
@@ -451,17 +451,17 @@ describe('RotateRoleKeys status and cleanup', () => {
     await setNumber(user, days, '0');
     expect(pre(/tuf-kms rotate role/)).toBe('tuf-kms rotate role timestamp \\\n  --keys 1 \\\n  --threshold 1');
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getByRole('button', { name: /Copy Command/ }));
+    await user.click(screen.getByRole('button', { name: /Copy command/ }));
     expect(writeText).toHaveBeenCalledWith('tuf-kms rotate role timestamp \\\n  --keys 1 \\\n  --threshold 1');
   });
 
   it('auto-loads, shows and copies the trusted root', async () => {
     const { user } = await open();
-    const [expand] = await screen.findAllByRole('button', { name: /Current Root Metadata \(click to expand\)/ });
+    const [expand] = await screen.findAllByRole('button', { name: /Current root metadata \(click to expand\)/ });
     await user.click(expand);
     expect(screen.getByText(/"threshold": 1/, { selector: 'pre' })).toBeInTheDocument();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getAllByRole('button', { name: /Copy Root Metadata/ })[0]);
+    await user.click(screen.getAllByRole('button', { name: /Copy root metadata/ })[0]);
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(root, null, 2));
   });
 
@@ -476,7 +476,7 @@ describe('RotateRoleKeys status and cleanup', () => {
     server.use(route('post', '/tuf/v1/metadata', () => HttpResponse.json({ data: {} })));
     const { user, onSaveToHistory } = await open();
     await paste(user, screen.getByPlaceholderText(/root-metadata.json/), '{}');
-    await user.click(screen.getByRole('button', { name: /Submit Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Submit metadata/ }));
     expect(await screen.findByText('Invalid response: missing task_id')).toBeInTheDocument();
     expect(onSaveToHistory).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed' }));
   });
@@ -496,10 +496,10 @@ describe('RotateRoleKeys status and cleanup', () => {
   it('validates the signature payload before sending', async () => {
     const { user } = await open();
     await paste(user, screen.getByPlaceholderText(/Paste signature JSON here/), '{"keyid":"a"}');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
     expect(screen.getByText('Signature must contain keyid and sig fields')).toBeInTheDocument();
     await paste(user, screen.getByPlaceholderText(/Paste signature JSON here/), 'nope');
-    await user.click(screen.getByRole('button', { name: /Submit Signature/ }));
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
     expect(screen.getByText('Invalid JSON format')).toBeInTheDocument();
     expect(callsTo('POST', '/tuf/v1/metadata/sign')).toHaveLength(0);
   });
@@ -512,7 +512,7 @@ describe('RotateRoleKeys status and cleanup', () => {
   ])('checks signing status %j (%i)', async (body, status, banner) => {
     signStatus(body, status);
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /Check Status/ }));
+    await user.click(screen.getByRole('button', { name: /Check status/ }));
     expect(await screen.findByText(banner, { selector: 'p' })).toBeInTheDocument();
   });
 
@@ -540,7 +540,7 @@ describe('RotateDelegatedKeys metadata and cleanup', () => {
   const open = async () => {
     const p = props();
     const utils = renderWithProviders(<RotateDelegatedKeys {...p} />);
-    await utils.user.click(screen.getByRole('heading', { name: 'Rotate Delegated Role Keys' }));
+    await utils.user.click(screen.getByRole('heading', { name: 'Rotate delegated role keys' }));
     return { ...utils, ...p };
   };
   const targets = { signed: { version: 7, expires: '2027-02-01T00:00:00Z' } };
@@ -551,10 +551,10 @@ describe('RotateDelegatedKeys metadata and cleanup', () => {
     await user.click(screen.getByRole('button', { name: /Get current targets/ }));
     expect(await screen.findByText('Targets metadata loaded successfully!')).toBeInTheDocument();
     expect(Object.fromEntries(lastCall('GET', '/tuf/v1/metadata/targets').query)).toEqual({ appName: 'beta' });
-    await user.click(screen.getByRole('button', { name: /Current Targets Metadata \(click to expand\)/ }));
+    await user.click(screen.getByRole('button', { name: /Current targets metadata \(click to expand\)/ }));
     expect(screen.getByText(/"version": 7/, { selector: 'pre' })).toBeInTheDocument();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getByRole('button', { name: /Copy Targets Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Copy targets metadata/ }));
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(targets, null, 2));
   });
 
@@ -563,10 +563,10 @@ describe('RotateDelegatedKeys metadata and cleanup', () => {
     server.use(route('get', '/tuf/v1/metadata/delegated', () => HttpResponse.json({ trusted_delegated: JSON.stringify(delegated) })));
     const { user } = await open();
     await user.click(screen.getByRole('button', { name: /Get current delegated/ }));
-    await user.click(await screen.findByRole('button', { name: /Current Delegated Metadata \(click to expand\)/ }));
+    await user.click(await screen.findByRole('button', { name: /Current delegated metadata \(click to expand\)/ }));
     expect(screen.getByText(/"version": 3/, { selector: 'pre' })).toBeInTheDocument();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-    await user.click(screen.getByRole('button', { name: /Copy Delegated Metadata/ }));
+    await user.click(screen.getByRole('button', { name: /Copy delegated metadata/ }));
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(delegated, null, 2));
   });
 
@@ -585,14 +585,14 @@ describe('RotateDelegatedKeys metadata and cleanup', () => {
     const { user } = await open();
     await user.click(screen.getByRole('button', { name: /Get current targets/ }));
     expect(await screen.findByText('no targets yet')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Current Targets Metadata/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Current targets metadata/ })).not.toBeInTheDocument();
   });
 
   it('records a failed staging in history', async () => {
     server.use(route('post', '/tuf/v1/metadata/delegated/rotate', () => HttpResponse.json({ message: 'unknown role' }, { status: 400 })));
     const { user, onSaveToHistory } = await open();
     await paste(user, screen.getByPlaceholderText(/delegated-rotation-request.json/), '{}');
-    await user.click(screen.getByRole('button', { name: /Stage Delegated Rotation/ }));
+    await user.click(screen.getByRole('button', { name: /Stage delegated rotation/ }));
     expect(await screen.findByText('unknown role')).toBeInTheDocument();
     expect(onSaveToHistory).toHaveBeenCalledWith(expect.objectContaining({ operation: 'metadata-update', status: 'failed' }));
   });
@@ -605,7 +605,7 @@ describe('RotateDelegatedKeys metadata and cleanup', () => {
     signResponse(body, status);
     const { user } = await open();
     await paste(user, screen.getByPlaceholderText(/Paste sign payload JSON/), '{}');
-    await user.click(screen.getByRole('button', { name: /Submit Sign Payload/ }));
+    await user.click(screen.getByRole('button', { name: /Submit sign payload/ }));
     expect((await screen.findAllByText(banner, { selector: 'p' })).length).toBeGreaterThan(0);
   });
 
@@ -616,7 +616,7 @@ describe('RotateDelegatedKeys metadata and cleanup', () => {
   ])('shows the signing queue %j (%i)', async (body, status, text) => {
     signStatus(body, status);
     const { user } = await open();
-    await user.click(screen.getByRole('button', { name: /Check Status/ }));
+    await user.click(screen.getByRole('button', { name: /Check status/ }));
     expect(await screen.findByText(text, { selector: 'p' })).toBeInTheDocument();
   });
 

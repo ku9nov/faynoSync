@@ -131,7 +131,7 @@ export const EditAppModal: React.FC<EditAppModalProps> = ({ onClose, onSuccess, 
 
   return (
     <BaseModal
-      title="Edit Application"
+      title="Edit application"
       onClose={onClose}
       isLoading={isLoading}
       isSuccess={isSuccess}
@@ -142,7 +142,7 @@ export const EditAppModal: React.FC<EditAppModalProps> = ({ onClose, onSuccess, 
     >
       <form onSubmit={handleSubmit} className="space-y-6">
         <div>
-          <label className={FIELD_LABEL}>App Name</label>
+          <label className={FIELD_LABEL}>App name</label>
           <input
             type="text"
             value={formData.app}

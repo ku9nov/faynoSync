@@ -91,7 +91,7 @@ export const CreateAppModal: React.FC<CreateAppModalProps> = ({ onClose, onSucce
   return (
     <AdvancedModal
       onClose={onClose}
-      title="Create Application"
+      title="Create application"
       onSubmit={handleSubmit}
       submitButtonText="Create"
       isLoading={isLoading}
@@ -108,7 +108,7 @@ export const CreateAppModal: React.FC<CreateAppModalProps> = ({ onClose, onSucce
       files={files}
     >
       <div className="mb-4">
-        <label className={FIELD_LABEL}>App Name</label>
+        <label className={FIELD_LABEL}>App name</label>
         <input
           type="text"
           value={formData.app}
