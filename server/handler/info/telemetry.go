@@ -43,12 +43,18 @@ type DailyStats struct {
 	ClientsOutdated           int64  `json:"clients_outdated"`
 }
 
+type ActiveAppUsage struct {
+	AppName       string `json:"app_name"`
+	UniqueClients int64  `json:"unique_clients"`
+}
+
 type TelemetrySummary struct {
-	TotalRequests             int64 `json:"total_requests"`
-	UniqueClients             int64 `json:"unique_clients"`
-	ClientsUsingLatestVersion int64 `json:"clients_using_latest_version"`
-	ClientsOutdated           int64 `json:"clients_outdated"`
-	TotalApps                 int   `json:"total_active_apps"`
+	TotalRequests             int64            `json:"total_requests"`
+	UniqueClients             int64            `json:"unique_clients"`
+	ClientsUsingLatestVersion int64            `json:"clients_using_latest_version"`
+	ClientsOutdated           int64            `json:"clients_outdated"`
+	TotalApps                 int              `json:"total_active_apps"`
+	ActiveApps                []ActiveAppUsage `json:"active_apps"`
 }
 
 type TelemetryVersions struct {
@@ -220,6 +226,16 @@ func mergeResults(response *TelemetryResponse, appResult map[string]interface{})
 	response.Summary.ClientsUsingLatestVersion += int64(appResult["clients_using_latest_version"].(float64))
 	response.Summary.ClientsOutdated += int64(appResult["clients_outdated"].(float64))
 	response.Summary.TotalApps = int(appResult["total_active_apps"].(float64))
+	response.Summary.ActiveApps = []ActiveAppUsage{}
+	if activeApps, ok := appResult["active_apps"].([]interface{}); ok {
+		for _, a := range activeApps {
+			if app, ok := a.(map[string]interface{}); ok {
+				name, _ := app["app_name"].(string)
+				clients, _ := app["unique_clients"].(float64)
+				response.Summary.ActiveApps = append(response.Summary.ActiveApps, ActiveAppUsage{AppName: name, UniqueClients: int64(clients)})
+			}
+		}
+	}
 
 	// Merge daily stats
 	if dailyStats, ok := appResult["daily_stats"].([]interface{}); ok {

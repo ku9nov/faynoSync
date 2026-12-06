@@ -412,3 +412,36 @@ func TestTelemetry_SelectedAppsCountADeviceOnce(t *testing.T) {
 	assert.Equal(t, all.Summary, selected.Summary)
 	assert.Equal(t, all.DailyStats, selected.DailyStats)
 }
+
+func TestTelemetryPeriod_ActiveAppsListUniqueClientsPerApp(t *testing.T) {
+	mr := miniredis.RunT(t)
+	seedTelemetry(t, mr,
+		telemetryCheck{app: "a", day: day1, device: "x", version: "1.0.0", channel: "stable", state: "latest"},
+		telemetryCheck{app: "a", day: day1, device: "y", version: "1.0.0", channel: "beta", state: "latest"},
+		telemetryCheck{app: "a", day: day2, device: "x", version: "1.1.0", channel: "stable", state: "latest"},
+		// x reports to b as well: it counts once in the summary and once in each app.
+		telemetryCheck{app: "b", day: day1, device: "x", version: "2.0.0", channel: "beta", state: "outdated"},
+	)
+	// Requests without a device ID still make an app active.
+	_, err := mr.Incr("stats:o:c:requests:"+day1, 3)
+	require.NoError(t, err)
+
+	r := runTelemetry(t, mr, []string{day1, day2})
+
+	assert.EqualValues(t, 2, r.Summary.UniqueClients)
+	assert.Equal(t, 3, r.Summary.TotalApps)
+	assert.Equal(t, []ActiveAppUsage{
+		{AppName: "a", UniqueClients: 2},
+		{AppName: "b", UniqueClients: 1},
+		{AppName: "c", UniqueClients: 0},
+	}, r.Summary.ActiveApps)
+
+	filtered := runTelemetryFiltered(t, mr, []string{day1, day2}, []string{"beta"}, nil)
+
+	assert.Equal(t, 3, filtered.Summary.TotalApps)
+	assert.Equal(t, []ActiveAppUsage{
+		{AppName: "a", UniqueClients: 1},
+		{AppName: "b", UniqueClients: 1},
+		{AppName: "c", UniqueClients: 0},
+	}, filtered.Summary.ActiveApps)
+}

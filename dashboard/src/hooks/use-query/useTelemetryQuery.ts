@@ -12,6 +12,7 @@ export type TelemetryData = {
     clients_using_latest_version: number;
     clients_outdated: number;
     total_active_apps: number;
+    active_apps?: Array<{ app_name: string; unique_clients: number }>;
   };
   daily_stats?: Array<{
     date: string;

@@ -14,7 +14,7 @@ import { Platform } from '@/hooks/use-query/usePlatformQuery';
 import { Architecture } from '@/hooks/use-query/useArchitectureQuery';
 import DatePicker from 'react-datepicker';
 import { Dropdown } from '@/components/common/Dropdown';
-import { BTN_GHOST, FIELD_LABEL, STATUS_BADGE } from '@/components/common/ui';
+import { BTN_GHOST, DROPDOWN_MENU_STYLE, FIELD_LABEL, STATUS_BADGE } from '@/components/common/ui';
 import { apiErrorMessage } from '@/config/axios';
 import { getPlatformIcon } from '@/utils/platformIcon';
 
@@ -45,14 +45,56 @@ type Filters = {
   date?: string;
 };
 
-const StatCard = ({ title, value, icon }: { title: string; value: number; icon: React.ReactNode }) => (
-  <div className={`${PANEL_CLASS} relative p-4 sm:p-5`}>
+const StatCard = ({ title, value, icon, info }: { title: string; value: number; icon: React.ReactNode; info?: React.ReactNode }) => (
+  // The card's backdrop blur keeps the info popover in its own stacking context, so the card is lifted over the panels below while in use.
+  <div className={`${PANEL_CLASS} relative p-4 sm:p-5 ${info ? 'hover:z-10 focus-within:z-10' : ''}`}>
     <span className="absolute right-4 top-4 text-white/50 sm:right-5 sm:top-5" aria-hidden="true">
       {icon}
     </span>
-    <p className="pr-7 text-theme-secondary text-xs uppercase tracking-[0.08em]">{title}</p>
+    <div className="relative flex items-center gap-1.5 pr-7">
+      <p className="text-theme-secondary text-xs uppercase tracking-[0.08em]">{title}</p>
+      {info}
+    </div>
     <p className="text-2xl sm:text-3xl font-semibold mt-2 text-theme-primary tabular-nums">{formatNumber(value)}</p>
   </div>
+);
+
+const ActiveAppsInfo = ({ apps }: { apps: Array<{ app_name: string; unique_clients: number }> }) => (
+  // Stretched to the full title row so the pointer never leaves the group between the icon and the popover.
+  <span className="group flex self-stretch">
+    <button
+      type="button"
+      aria-label="Unique clients per active app"
+      aria-describedby="active-apps-info"
+      className="flex items-center text-theme-secondary transition-colors hover:text-theme-primary focus:outline-none focus-visible:text-theme-primary"
+    >
+      <i className="fas fa-info-circle text-xs" aria-hidden="true"></i>
+    </button>
+    <span className="invisible absolute left-0 top-full z-10 pt-2 opacity-0 transition-opacity group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100 lg:left-auto lg:right-0">
+      <span
+        id="active-apps-info"
+        role="tooltip"
+        className="block w-60 rounded-lg border border-white/15 px-3 py-2 text-xs text-theme-primary"
+        style={DROPDOWN_MENU_STYLE}
+      >
+        <span className="flex justify-between gap-3 border-b border-white/15 pb-1 text-theme-secondary">
+          <span>App</span>
+          <span>Unique clients</span>
+        </span>
+        <span className="block max-h-64 overflow-y-auto">
+          {apps.map((app) => (
+            <span key={app.app_name} className="flex justify-between gap-3 py-1">
+              <span className="truncate" title={app.app_name}>
+                {app.app_name}
+              </span>
+              <span className="tabular-nums">{formatNumber(app.unique_clients)}</span>
+            </span>
+          ))}
+        </span>
+        <span className="block border-t border-white/15 pt-1 text-theme-secondary">A client of several apps counts in each.</span>
+      </span>
+    </span>
+  </span>
 );
 
 const RolloutHealthRow = ({
@@ -590,6 +632,7 @@ export const StatisticsPage = () => {
             <StatCard
               title="Active apps"
               value={data.summary?.total_active_apps || 0}
+              info={data.summary?.active_apps?.length ? <ActiveAppsInfo apps={data.summary.active_apps} /> : undefined}
               icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>}
             />
           </div>

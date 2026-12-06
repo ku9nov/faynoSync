@@ -1,6 +1,7 @@
 package info
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -178,6 +179,7 @@ type telemetryAppResult struct {
 	ClientsUsingLatestVersion int64               `json:"clients_using_latest_version"`
 	ClientsOutdated           int64               `json:"clients_outdated"`
 	TotalActiveApps           int                 `json:"total_active_apps"`
+	ActiveApps                []ActiveAppUsage    `json:"active_apps"`
 	DailyStats                []DailyStats        `json:"daily_stats"`
 	Versions                  TelemetryVersions   `json:"versions"`
 	Platforms                 []PlatformUsage     `json:"platforms"`
@@ -703,6 +705,7 @@ func aggregateTelemetry(ctx context.Context, rdb *redis.Client, keys []string, q
 	// Period totals take each device at its last known state in each app, and count it once per value
 	// across apps. Filters match that last state too.
 	var periodClients int64
+	appClients := map[string]int64{}
 	statusSets := periodBucket{}
 	versionSets := periodBucket{}
 	platformSets := periodBucket{}
@@ -721,6 +724,7 @@ func aggregateTelemetry(ctx context.Context, rdb *redis.Client, keys []string, q
 				periodClients++
 			}
 			appClientsInScope++
+			appClients[app]++
 			if status, ok := publishedStatus(newest, parsed, app, d); ok {
 				statusSets.add(status, id)
 				statusFromPublished++
@@ -762,6 +766,19 @@ func aggregateTelemetry(ctx context.Context, rdb *redis.Client, keys []string, q
 	logrus.Debugf("Telemetry active apps count: %d", len(activeList))
 	logrus.Debugf("Telemetry result total active apps: %d", result.TotalActiveApps)
 	logrus.Debugf("Telemetry active apps: %v", activeList)
+
+	// A device that reports to several apps counts in each of them here, so these can add up to more
+	// than the summary's unique clients.
+	result.ActiveApps = make([]ActiveAppUsage, 0, len(activeList))
+	for _, app := range activeList {
+		result.ActiveApps = append(result.ActiveApps, ActiveAppUsage{AppName: app, UniqueClients: appClients[app]})
+	}
+	slices.SortFunc(result.ActiveApps, func(a, b ActiveAppUsage) int {
+		if c := cmp.Compare(b.UniqueClients, a.UniqueClients); c != 0 {
+			return c
+		}
+		return strings.Compare(a.AppName, b.AppName)
+	})
 
 	result.Versions.KnownVersions = knownVersions
 	var usedVersions []string

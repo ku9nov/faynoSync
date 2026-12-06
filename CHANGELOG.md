@@ -8,6 +8,7 @@
 - `GET /telemetry` for a period that ends today (`range=week`, `range=month`, today's `date`) counts a device as latest only if its last version is not older than the newest version published now for its channel, platform and arch, so devices that stopped checking no longer stay latest after newer releases. Daily stats and past days keep what each check reported.
 - `GET /telemetry` is aggregated in the API with `SCAN` and pipelined reads instead of one Lua script with `KEYS`, so it no longer blocks Redis for the whole query.
 - In debug mode, telemetry aggregation writes to the API log instead of `debug:*` Redis keys.
+- `GET /telemetry` returns `summary.active_apps`, the unique clients of each active app; Dashboard: the Active apps card lists them on hover.
 - Dashboard: Upload opened from an app pre-fills the app name; labels use sentence case.
 - Tests for multi-day telemetry aggregation.
 

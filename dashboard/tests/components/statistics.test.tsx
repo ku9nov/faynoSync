@@ -53,7 +53,7 @@ beforeEach(() => {
 });
 
 const renderPage = () => renderWithProviders(<StatisticsPage />, { route: '/statistics', path: '/statistics' });
-const statValue = (title: string) => screen.getByText(title).nextElementSibling?.textContent;
+const statValue = (title: string) => screen.getByText(title).parentElement?.nextElementSibling?.textContent;
 
 describe('statistics page', () => {
   it('shows summary cards and version share', async () => {
@@ -69,6 +69,41 @@ describe('statistics page', () => {
     const table = within(screen.getByText('Version details').parentElement as HTMLElement);
     expect(table.getByText('70.0%')).toBeInTheDocument();
     expect(table.getByText('30.0%')).toBeInTheDocument();
+  });
+
+  it('lists unique clients per active app behind the info button', async () => {
+    server.use(
+      route('get', '/telemetry', () =>
+        HttpResponse.json(
+          telemetry({
+            summary: {
+              total_requests: 10,
+              unique_clients: 3,
+              clients_using_latest_version: 2,
+              clients_outdated: 1,
+              total_active_apps: 2,
+              active_apps: [
+                { app_name: 'beta-app', unique_clients: 1234 },
+                { app_name: 'alpha-app', unique_clients: 0 },
+              ],
+            },
+          }),
+        ),
+      ),
+    );
+    const { user } = renderPage();
+    const button = await screen.findByRole('button', { name: 'Unique clients per active app' });
+    await user.hover(button);
+    const rows = within(screen.getByRole('tooltip')).getAllByText(/-app$/).map((name) => name.parentElement?.textContent);
+    expect(rows).toEqual(['beta-app1,234', 'alpha-app0']);
+    expect(statValue('Active apps')).toBe('2');
+  });
+
+  it('shows no active apps info when the server sends no list', async () => {
+    renderPage();
+    expect(await screen.findByText('Active apps')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unique clients per active app' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
   it('asks for today by default and switches ranges', async () => {
