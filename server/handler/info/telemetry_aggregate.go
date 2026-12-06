@@ -311,7 +311,8 @@ func readSets(ctx context.Context, rdb *redis.Client, keys []string) (map[string
 // Tracking keeps a device in at most one set of a group (latest/outdated, a day's versions, a day's
 // channels), moving it in one transaction. The sets are read apart, so a device that moves during the
 // reads can show up in two of them; such devices are read again, each in one transaction, and keep
-// what that read finds. In none of them means unknown for the day.
+// what that read finds, also a set of the group read before they reached it. In none of them means
+// unknown for the day.
 func resolveExclusiveSets(ctx context.Context, rdb *redis.Client, members map[string][]string, keys []string) error {
 	if len(keys) < 2 {
 		return nil
@@ -330,10 +331,7 @@ func resolveExclusiveSets(ctx context.Context, rdb *redis.Client, members map[st
 		return nil
 	}
 
-	absent := make(map[string]map[string]bool, len(keys))
-	for _, key := range keys {
-		absent[key] = map[string]bool{}
-	}
+	found := make(map[string][]string, len(keys))
 	chunkSize := max(1, telemetryCommandBatch/len(keys))
 	for start := 0; start < len(conflicts); start += chunkSize {
 		chunk := conflicts[start:min(start+chunkSize, len(conflicts))]
@@ -351,16 +349,18 @@ func resolveExclusiveSets(ctx context.Context, rdb *redis.Client, members map[st
 		}
 		for i, id := range chunk {
 			for j, key := range keys {
-				if !cmds[i][j].Val() {
-					absent[key][id] = true
+				if cmds[i][j].Val() {
+					found[key] = append(found[key], id)
 				}
 			}
 		}
 	}
+	isConflict := make(map[string]bool, len(conflicts))
+	for _, id := range conflicts {
+		isConflict[id] = true
+	}
 	for _, key := range keys {
-		if len(absent[key]) > 0 {
-			members[key] = slices.DeleteFunc(members[key], func(id string) bool { return absent[key][id] })
-		}
+		members[key] = append(slices.DeleteFunc(members[key], func(id string) bool { return isConflict[id] }), found[key]...)
 	}
 	return nil
 }

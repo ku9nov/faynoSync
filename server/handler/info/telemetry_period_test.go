@@ -378,6 +378,24 @@ func TestResolveExclusiveSets_VersionAndChannelMovedDuringReads(t *testing.T) {
 	assert.Equal(t, []string{"x"}, members[beta])
 }
 
+func TestResolveExclusiveSets_KeepsDeviceThatMovedToASetReadBeforeIt(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	v1, v2, v3 := "stats:o:a:version_usage:"+day1+":1.0.0", "stats:o:a:version_usage:"+day1+":2.0.0", "stats:o:a:version_usage:"+day1+":3.0.0"
+	// Now: x has moved on to 3.0.0, w stayed there.
+	_, err := mr.SAdd(v3, "w", "x")
+	require.NoError(t, err)
+	// 3.0.0 was read before x reached it, 1.0.0 and 2.0.0 while it passed through them.
+	members := map[string][]string{v1: {"x"}, v2: {"x"}, v3: {"w"}}
+
+	require.NoError(t, resolveExclusiveSets(context.Background(), rdb, members, []string{v1, v2, v3}))
+
+	assert.Empty(t, members[v1])
+	assert.Empty(t, members[v2])
+	assert.Equal(t, []string{"w", "x"}, members[v3])
+}
+
 func TestTelemetry_SelectedAppsCountADeviceOnce(t *testing.T) {
 	mr := miniredis.RunT(t)
 	seedTelemetry(t, mr,
