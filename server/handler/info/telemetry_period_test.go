@@ -63,6 +63,12 @@ func runTelemetry(t *testing.T, mr *miniredis.Miniredis, days []string) Telemetr
 // Runs the aggregation and the merge the way GetTelemetry does for "all apps".
 func runTelemetryFiltered(t *testing.T, mr *miniredis.Miniredis, days, channels, platforms []string) TelemetryResponse {
 	t.Helper()
+	return runTelemetryApps(t, mr, days, nil, channels, platforms)
+}
+
+// Runs the aggregation and the merge the way GetTelemetry does; no apps means all apps.
+func runTelemetryApps(t *testing.T, mr *miniredis.Miniredis, days, apps, channels, platforms []string) TelemetryResponse {
+	t.Helper()
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
 	ctx := context.Background()
@@ -71,9 +77,10 @@ func runTelemetryFiltered(t *testing.T, mr *miniredis.Miniredis, days, channels,
 	raw, err := aggregateTelemetry(ctx, rdb, keys, telemetryQuery{
 		admin:     "o",
 		dates:     days,
+		apps:      apps,
 		channels:  cleanEmptyStrings(channels),
 		platforms: cleanEmptyStrings(platforms),
-	}, "*")
+	})
 	require.NoError(t, err)
 	var parsed map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(raw), &parsed))
@@ -302,4 +309,60 @@ func TestTelemetryPeriod_PlatformChangeCountsLastPlatform(t *testing.T) {
 
 	r = runTelemetryFiltered(t, mr, []string{day1, day2}, nil, []string{"linux"})
 	assert.EqualValues(t, 0, r.Summary.UniqueClients)
+}
+
+func TestTelemetryPeriod_DeviceInSeveralAppsCountsOncePerValue(t *testing.T) {
+	mr := miniredis.RunT(t)
+	seedTelemetry(t, mr,
+		telemetryCheck{app: "a", day: day1, device: "x", version: "1.0.0", channel: "stable", state: "latest"},
+		telemetryCheck{app: "b", day: day1, device: "x", version: "1.0.0", channel: "stable", state: "latest"},
+	)
+
+	r := runTelemetry(t, mr, []string{day1})
+
+	assert.EqualValues(t, 1, r.Summary.UniqueClients)
+	assert.EqualValues(t, 1, r.Summary.ClientsUsingLatestVersion)
+	assert.Equal(t, map[string]int64{"1.0.0": 1}, versionCounts(r))
+	assert.Equal(t, map[string]int64{"stable": 1}, channelCounts(r))
+	assert.Equal(t, map[string]int64{"linux": 1}, platformCounts(r))
+	assert.Equal(t, map[string]int64{"x64": 1}, archCounts(r))
+}
+
+func TestResolveStatusConflicts_KeepsWhatOneReadFinds(t *testing.T) {
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	const latestKey, outdatedKey = "stats:o:a:clients_using_latest_version:" + day1, "stats:o:a:clients_outdated:" + day1
+	// Now: x has moved to outdated, y is between the SREM and the SADD, z stayed latest.
+	_, err := mr.SAdd(latestKey, "z")
+	require.NoError(t, err)
+	_, err = mr.SAdd(outdatedKey, "x")
+	require.NoError(t, err)
+	// What two reads taken apart saw.
+	members := map[string][]string{
+		latestKey:   {"x", "y", "z"},
+		outdatedKey: {"x", "y"},
+	}
+
+	require.NoError(t, resolveStatusConflicts(context.Background(), rdb, members, latestKey, outdatedKey))
+
+	assert.Equal(t, []string{"z"}, members[latestKey])
+	assert.Equal(t, []string{"x"}, members[outdatedKey])
+}
+
+func TestTelemetry_SelectedAppsCountADeviceOnce(t *testing.T) {
+	mr := miniredis.RunT(t)
+	seedTelemetry(t, mr,
+		telemetryCheck{app: "a", day: day1, device: "x", version: "1.0.0", channel: "stable", state: "latest"},
+		telemetryCheck{app: "b", day: day1, device: "x", version: "1.0.0", channel: "stable", state: "latest"},
+		telemetryCheck{app: "b", day: day1, device: "y", version: "1.0.0", channel: "stable", state: "outdated"},
+	)
+
+	all := runTelemetry(t, mr, []string{day1})
+	selected := runTelemetryApps(t, mr, []string{day1}, []string{"b", "a"}, nil, nil)
+
+	assert.EqualValues(t, 2, selected.Summary.UniqueClients)
+	assert.EqualValues(t, 2, selected.Summary.TotalApps)
+	assert.Equal(t, all.Summary, selected.Summary)
+	assert.Equal(t, all.DailyStats, selected.DailyStats)
 }

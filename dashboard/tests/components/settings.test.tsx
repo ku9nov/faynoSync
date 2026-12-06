@@ -225,6 +225,15 @@ describe('users', () => {
     expect(screen.getByRole('heading', { name: 'Create user' })).toBeInTheDocument();
   });
 
+  it('closes the allowed items picker on Escape and names each button with its count', async () => {
+    const { user } = renderSettings();
+    await screen.findByTitle('dev');
+    await user.click(within(userRow()).getByRole('button', { name: 'dev: allowed apps (1)' }));
+    expect(screen.getByRole('heading', { name: 'Allowed apps' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('heading', { name: 'Allowed apps' })).toBeNull();
+  });
+
   it('edits allowed apps, platforms and architectures through the picker', async () => {
     server.use(route('post', '/user/update', () => HttpResponse.json({})));
     const { user } = renderSettings();

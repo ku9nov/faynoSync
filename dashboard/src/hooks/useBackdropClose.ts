@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { MouseEvent } from 'react';
 
 // Only the most recently opened modal reacts to Escape, so a nested modal closes alone.
@@ -7,6 +7,7 @@ const escapeStack: object[] = [];
 export function useBackdropClose(onClose: () => void, enabled = true) {
   const downOnBackdrop = useRef(false);
   const onCloseRef = useRef(onClose);
+  const titleId = useId();
   onCloseRef.current = onClose;
 
   useEffect(() => {
@@ -29,6 +30,8 @@ export function useBackdropClose(onClose: () => void, enabled = true) {
   return {
     role: 'dialog' as const,
     'aria-modal': true,
+    // Put this id on the dialog's title so the dialog is announced by name.
+    'aria-labelledby': titleId,
     onMouseDown: (e: MouseEvent) => {
       downOnBackdrop.current = e.target === e.currentTarget;
     },

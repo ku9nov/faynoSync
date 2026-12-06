@@ -150,13 +150,18 @@ describe('statistics page', () => {
     expect(callsTo('GET', '/telemetry').filter((c) => !c.query.has('apps'))).toHaveLength(1);
   });
 
-  it('shows one empty panel for a period without telemetry', async () => {
+  const zeroDay = (date: string) => ({ date, total_requests: 0, unique_clients: 0, clients_using_latest_version: 0, clients_outdated: 0 });
+
+  it.each([
+    ['no days', []],
+    ['zero-filled days', [zeroDay('2026-01-01'), zeroDay('2026-01-02')]],
+  ])('shows one empty panel for a period without telemetry (%s)', async (_, dailyStats) => {
     server.use(
       route('get', '/telemetry', () =>
         HttpResponse.json(
           telemetry({
             summary: { total_requests: 0, unique_clients: 0, clients_using_latest_version: 0, clients_outdated: 0, total_active_apps: 0 },
-            daily_stats: [],
+            daily_stats: dailyStats,
             versions: { used_versions_count: 0, known_versions: null, usage: null },
             platforms: null,
             architectures: null,

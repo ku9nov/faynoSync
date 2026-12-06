@@ -71,7 +71,7 @@ export const ReportBlobsModal: React.FC<ReportBlobsModalProps> = ({ group, onClo
     <div className={MODAL_OVERLAY} {...backdropProps}>
       <div className={`${MODAL_SURFACE} flex w-full max-w-2xl max-h-[80vh] flex-col overflow-y-auto`}>
         <div className={MODAL_HEADER}>
-          <h2 className={MODAL_TITLE}>Report details</h2>
+          <h2 id={backdropProps['aria-labelledby']} className={MODAL_TITLE}>Report details</h2>
           <button onClick={onClose} className={MODAL_CLOSE} aria-label="Close">
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />

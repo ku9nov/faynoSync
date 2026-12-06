@@ -327,7 +327,7 @@ describe('modal Escape', () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     render(<BaseModal title="One" onClose={onClose}>body</BaseModal>);
-    expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
+    expect(screen.getByRole('dialog', { name: 'One' })).toHaveAttribute('aria-modal', 'true');
     await user.keyboard('{Escape}');
     expect(onClose).toHaveBeenCalledTimes(1);
   });

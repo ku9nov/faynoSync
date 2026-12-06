@@ -595,7 +595,7 @@ export const UsersSettings: React.FC = () => {
                           </td>
                           <td className="px-2 py-1 text-center table-cell">
                             <button 
-                              aria-label={`${user.username}: allowed apps`}
+                              aria-label={`${user.username}: allowed apps (${getAllowedCount(modifiedPermissions[user.id]?.permissions?.Apps?.Allowed)})`}
                               onClick={() => openAllowedModal(user.id, 'app', modifiedPermissions[user.id]?.permissions?.Apps?.Allowed || [])}
                               className="flex items-center justify-center text-theme-primary hover:text-theme-button-primary"
                             >
@@ -633,7 +633,7 @@ export const UsersSettings: React.FC = () => {
                           </td>
                           <td className="px-2 py-1 text-center table-cell">
                             <button 
-                              aria-label={`${user.username}: allowed channels`}
+                              aria-label={`${user.username}: allowed channels (${getAllowedCount(modifiedPermissions[user.id]?.permissions?.Channels?.Allowed)})`}
                               onClick={() => openAllowedModal(user.id, 'channel', modifiedPermissions[user.id]?.permissions?.Channels?.Allowed || [])}
                               className="flex items-center justify-center text-theme-primary hover:text-theme-button-primary"
                             >
@@ -671,7 +671,7 @@ export const UsersSettings: React.FC = () => {
                           </td>
                           <td className="px-2 py-1 text-center table-cell">
                             <button 
-                              aria-label={`${user.username}: allowed platforms`}
+                              aria-label={`${user.username}: allowed platforms (${getAllowedCount(modifiedPermissions[user.id]?.permissions?.Platforms?.Allowed)})`}
                               onClick={() => openAllowedModal(
                                 user.id, 
                                 'platform', 
@@ -713,7 +713,7 @@ export const UsersSettings: React.FC = () => {
                           </td>
                           <td className="px-2 py-1 text-center table-cell">
                             <button 
-                              aria-label={`${user.username}: allowed architectures`}
+                              aria-label={`${user.username}: allowed architectures (${getAllowedCount(modifiedPermissions[user.id]?.permissions?.Archs?.Allowed)})`}
                               onClick={() => openAllowedModal(user.id, 'arch', modifiedPermissions[user.id]?.permissions?.Archs?.Allowed || [])}
                               className="flex items-center justify-center text-theme-primary hover:text-theme-button-primary"
                             >

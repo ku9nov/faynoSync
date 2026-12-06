@@ -153,7 +153,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({ onClose }) => {
           </svg>
         </button>
 
-        <h2 className="mb-6 text-2xl font-bold text-theme-primary">Profile</h2>
+        <h2 id={backdropProps['aria-labelledby']} className="mb-6 text-2xl font-bold text-theme-primary">Profile</h2>
 
         {userData && (
           <div className="mb-6">

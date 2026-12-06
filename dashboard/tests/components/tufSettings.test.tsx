@@ -21,7 +21,7 @@ const config = {
   snapshot_threshold: 1,
   targets_expiration: 30,
   targets_num_keys: 1,
-  targets_online_key: true,
+  targets_online_key: 1,
   targets_threshold: 1,
   timestamp_expiration: 1,
   timestamp_num_keys: 1,
@@ -208,11 +208,11 @@ describe('config', () => {
     server.use(route('put', '/tuf/v1/config', () => HttpResponse.json({ data: { task_id: 'cfg-1' } })));
     const { user } = await renderTuf();
     await user.click(await screen.findByRole('heading', { name: /Update tuf config/i }));
-    expect(await screen.findByText('Configuration details')).toBeInTheDocument();
+    expect(await screen.findByLabelText('Targets expiration (days)')).toHaveValue(30);
+    expect(screen.getByText('Configuration details')).toBeInTheDocument();
     expect(screen.getByText('Root threshold').nextElementSibling).toHaveTextContent('2');
     expect(screen.getByText('Targets online key').nextElementSibling).toHaveTextContent('Yes');
     expect(screen.getByText('Delegated role expiration').nextElementSibling).toHaveTextContent('default: 90 days');
-    expect(screen.getByLabelText('Targets expiration (days)')).toHaveValue(30);
     const [targets, snapshot] = screen.getAllByRole('spinbutton');
     expect(targets).toHaveValue(30);
     await user.clear(targets);
@@ -231,7 +231,7 @@ describe('config', () => {
     server.use(route('post', '/tuf/v1/metadata/online', () => HttpResponse.json({ data: { task_id: 'meta-1' } })));
     const { user } = await renderTuf();
     await user.click(await screen.findByRole('heading', { name: /Update tuf config/i }));
-    await screen.findByText('Configuration details');
+    await screen.findByLabelText('Targets expiration (days)');
     await user.click(screen.getAllByRole('checkbox', { name: 'Timestamp' })[0]);
     await user.click(screen.getAllByRole('checkbox', { name: 'Snapshot' })[0]);
     await user.click(screen.getAllByRole('button', { name: /Update metadata/ })[0]);
@@ -305,7 +305,7 @@ describe('config failures', () => {
   const openConfig = async () => {
     const utils = await renderTuf();
     await utils.user.click(await screen.findByRole('heading', { name: /Update tuf config/i }));
-    await screen.findByText('Configuration details');
+    await screen.findByLabelText('Targets expiration (days)');
     return utils;
   };
 

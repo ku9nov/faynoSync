@@ -26,7 +26,7 @@ export const ChangelogModal: React.FC<ChangelogModalProps> = ({
       {...backdropProps}
     >
       <div className={`${MODAL_SURFACE} w-full max-w-[800px] max-h-[calc(100vh-2rem)] flex flex-col my-auto`}>
-        <h2 className={`${MODAL_TITLE} mb-1`}>Changelog</h2>
+        <h2 id={backdropProps['aria-labelledby']} className={`${MODAL_TITLE} mb-1`}>Changelog</h2>
         <p className="mb-4 text-sm text-white/70">
           {appName} v{version}
           {currentVersionChangelog && (

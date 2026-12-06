@@ -169,46 +169,33 @@ func GetTelemetry(c *gin.Context, rdb *redis.Client, db *mongo.Database) {
 	response.Admin = admin
 	response.DailyStats = make([]DailyStats, 0)
 
-	if len(filterApps) > 0 {
-		// Process each app individually
-		for _, app := range filterApps {
-			logrus.Debugf("Processing app: %s", app)
-			result, err := aggregateTelemetry(ctx, rdb, keys, query, app)
-			if err != nil {
-				logrus.Errorf("Error aggregating telemetry for app %s: %v", app, err)
-				continue
-			}
-
-			var appResult map[string]interface{}
-			if err := json.Unmarshal([]byte(result), &appResult); err != nil {
-				logrus.Errorf("Error parsing telemetry result for app %s: %v", app, err)
-				continue
-			}
-
-			logrus.Debugf("Parsed result for app %s: %v", app, appResult)
-
-			mergeResults(&response, appResult)
-		}
-	} else {
-		// Process all apps at once
-		result, err := aggregateTelemetry(ctx, rdb, keys, query, "*")
-		if err != nil {
-			logrus.Errorf("Error aggregating telemetry: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch telemetry data"})
-			return
-		}
-
-		var resultMap map[string]interface{}
-		if err := json.Unmarshal([]byte(result), &resultMap); err != nil {
-			logrus.Errorf("Error parsing telemetry result: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to parse telemetry data"})
-			return
-		}
-
-		logrus.Debugf("Parsed result for all apps: %v", resultMap)
-
-		mergeResults(&response, resultMap)
+	// Selected apps go through one aggregation, like all apps do, so a device that reports to several of
+	// them counts once.
+	query.apps = filterApps
+	for _, app := range filterApps {
+		logrus.Debugf("Processing app: %s", app)
 	}
+	result, err := aggregateTelemetry(ctx, rdb, keys, query)
+	if err != nil {
+		logrus.Errorf("Error aggregating telemetry for apps %v: %v", filterApps, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to fetch telemetry data"})
+		return
+	}
+
+	var resultMap map[string]interface{}
+	if err := json.Unmarshal([]byte(result), &resultMap); err != nil {
+		logrus.Errorf("Error parsing telemetry result for apps %v: %v", filterApps, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to parse telemetry data"})
+		return
+	}
+
+	if len(filterApps) > 0 {
+		logrus.Debugf("Parsed result for apps %v: %v", filterApps, resultMap)
+	} else {
+		logrus.Debugf("Parsed result for all apps: %v", resultMap)
+	}
+
+	mergeResults(&response, resultMap)
 
 	logrus.Debugf("Final response: %+v", response)
 

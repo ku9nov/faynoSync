@@ -90,7 +90,7 @@ export const HistoryTable: React.FC<HistoryProps> = ({
         <div className="bg-theme-card border border-white/15 rounded-lg w-full max-w-3xl max-h-[85vh] overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-white/15">
             <div>
-              <h3 className="text-theme-primary font-bold">Task result</h3>
+              <h3 id={resultBackdropProps['aria-labelledby']} className="text-theme-primary font-bold">Task result</h3>
               <div className="text-xs text-theme-primary opacity-70 mt-1">
                 {selectedResultEntry.operation} - {selectedResultEntry.taskId || 'No task ID'}
               </div>

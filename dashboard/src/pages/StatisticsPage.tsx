@@ -313,7 +313,8 @@ export const StatisticsPage = () => {
   const showSinglePointTrend = dailyStats.length === 1;
   const singlePointDateLabel = showSinglePointTrend ? formatChartDateLong(String(dailyStats[0].date)) : '';
   const isRange = dailyStats.length > 1;
-  const hasTelemetry = hasTrendData || (data?.summary?.total_requests ?? 0) > 0;
+  // An app picked in the filter gets a zero entry for every day, so the counts decide.
+  const hasTelemetry = (data?.summary?.total_requests ?? 0) > 0 || (data?.summary?.unique_clients ?? 0) > 0;
 
   const handleOptionClick = (dropdownName: keyof Filters, value: string) => {
     setFilters(prev => {

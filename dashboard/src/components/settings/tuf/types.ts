@@ -55,7 +55,8 @@ export type TufConfig = {
   snapshot_threshold: number;
   targets_expiration: number;
   targets_num_keys: number;
-  targets_online_key: boolean;
+  // Redis stores it as "1"/"0", which the config API returns as a number.
+  targets_online_key: number | boolean;
   targets_threshold: number;
   timestamp_expiration: number;
   timestamp_num_keys: number;
