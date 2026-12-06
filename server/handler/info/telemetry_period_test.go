@@ -69,18 +69,23 @@ func runTelemetryFiltered(t *testing.T, mr *miniredis.Miniredis, days, channels,
 // Runs the aggregation and the merge the way GetTelemetry does; no apps means all apps.
 func runTelemetryApps(t *testing.T, mr *miniredis.Miniredis, days, apps, channels, platforms []string) TelemetryResponse {
 	t.Helper()
-	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
-	t.Cleanup(func() { _ = rdb.Close() })
-	ctx := context.Background()
-	keys, err := scanTelemetryKeys(ctx, rdb, "o")
-	require.NoError(t, err)
-	raw, err := aggregateTelemetry(ctx, rdb, keys, telemetryQuery{
+	return runTelemetryQuery(t, mr, telemetryQuery{
 		admin:     "o",
 		dates:     days,
 		apps:      apps,
 		channels:  cleanEmptyStrings(channels),
 		platforms: cleanEmptyStrings(platforms),
 	})
+}
+
+func runTelemetryQuery(t *testing.T, mr *miniredis.Miniredis, q telemetryQuery) TelemetryResponse {
+	t.Helper()
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	ctx := context.Background()
+	keys, err := scanTelemetryKeys(ctx, rdb, "o")
+	require.NoError(t, err)
+	raw, err := aggregateTelemetry(ctx, rdb, keys, q)
 	require.NoError(t, err)
 	var parsed map[string]interface{}
 	require.NoError(t, json.Unmarshal([]byte(raw), &parsed))
@@ -328,7 +333,7 @@ func TestTelemetryPeriod_DeviceInSeveralAppsCountsOncePerValue(t *testing.T) {
 	assert.Equal(t, map[string]int64{"x64": 1}, archCounts(r))
 }
 
-func TestResolveStatusConflicts_KeepsWhatOneReadFinds(t *testing.T) {
+func TestResolveExclusiveSets_KeepsWhatOneReadFinds(t *testing.T) {
 	mr := miniredis.RunT(t)
 	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rdb.Close() })
@@ -344,10 +349,33 @@ func TestResolveStatusConflicts_KeepsWhatOneReadFinds(t *testing.T) {
 		outdatedKey: {"x", "y"},
 	}
 
-	require.NoError(t, resolveStatusConflicts(context.Background(), rdb, members, latestKey, outdatedKey))
+	require.NoError(t, resolveExclusiveSets(context.Background(), rdb, members, []string{latestKey, outdatedKey}))
 
 	assert.Equal(t, []string{"z"}, members[latestKey])
 	assert.Equal(t, []string{"x"}, members[outdatedKey])
+}
+
+func TestResolveExclusiveSets_VersionAndChannelMovedDuringReads(t *testing.T) {
+	mr := miniredis.RunT(t)
+	seedTelemetry(t, mr, telemetryCheck{day: day1, device: "x", version: "2.0.0", channel: "beta", state: "latest"})
+	_, err := mr.SAdd("stats:o:a:known_versions", "1.0.0")
+	require.NoError(t, err)
+	_, err = mr.SAdd("stats:o:a:known_channels", "stable")
+	require.NoError(t, err)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	v1, v2 := "stats:o:a:version_usage:"+day1+":1.0.0", "stats:o:a:version_usage:"+day1+":2.0.0"
+	stable, beta := "stats:o:a:channels:"+day1+":stable", "stats:o:a:channels:"+day1+":beta"
+	// x was read in 1.0.0/stable before it moved and in 2.0.0/beta after.
+	members := map[string][]string{v1: {"x"}, v2: {"x"}, stable: {"x"}, beta: {"x"}}
+
+	require.NoError(t, resolveExclusiveSets(context.Background(), rdb, members, []string{v1, v2}))
+	require.NoError(t, resolveExclusiveSets(context.Background(), rdb, members, []string{stable, beta}))
+
+	assert.Empty(t, members[v1])
+	assert.Equal(t, []string{"x"}, members[v2])
+	assert.Empty(t, members[stable])
+	assert.Equal(t, []string{"x"}, members[beta])
 }
 
 func TestTelemetry_SelectedAppsCountADeviceOnce(t *testing.T) {

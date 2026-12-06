@@ -5,6 +5,7 @@
 ### Changes
 
 - `GET /telemetry` over several days counts each device once, at its last known version, channel, platform, arch and latest/outdated state; channel, platform and arch filters match that last state. Single-day results are unchanged.
+- `GET /telemetry` for a period that ends today (`range=week`, `range=month`, today's `date`) counts a device as latest only if its last version is not older than the newest version published now for its channel, platform and arch, so devices that stopped checking no longer stay latest after newer releases. Daily stats and past days keep what each check reported.
 - `GET /telemetry` is aggregated in the API with `SCAN` and pipelined reads instead of one Lua script with `KEYS`, so it no longer blocks Redis for the whole query.
 - In debug mode, telemetry aggregation writes to the API log instead of `debug:*` Redis keys.
 - Dashboard: Upload opened from an app pre-fills the app name; labels use sentence case.
@@ -13,6 +14,7 @@
 ### Fixed
 
 - `GET /telemetry` with several apps in `apps` counts a device that reports to more than one of them once, and `total_active_apps` counts every selected app with traffic instead of only the last one.
+- Telemetry no longer counts a device under two versions or channels of one day when it switches while `GET /telemetry` reads or while it reports twice at once.
 - Dashboard: TUF settings show delegated role expirations and the targets online key; failed TUF tasks show an error.
 - Dashboard: Escape closes only the top modal; modal actions stay visible in long modals; long app names wrap instead of being cut off, and channel, platform and arch names use the full card width.
 - Dashboard: Statistics keeps the current numbers while a new range loads, shows load errors and does not retry when telemetry is disabled; date pickers follow the light and dark themes.

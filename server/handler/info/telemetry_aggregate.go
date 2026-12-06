@@ -47,6 +47,8 @@ type telemetryQuery struct {
 	platforms     []string
 	architectures []string
 	debug         bool
+	// Set when the period ends today; nil keeps the status each device last reported.
+	newestPublished func(ctx context.Context, apps []string) (newestVersions, error)
 }
 
 // The value a device reported on the last day it reported this field. extra holds further values
@@ -306,51 +308,60 @@ func readSets(ctx context.Context, rdb *redis.Client, keys []string) (map[string
 	return members, nil
 }
 
-// Latest and outdated are read apart, so a device that checkVersion moves between them during the
-// reads can show up in both. Tracking never leaves a device in both, so such devices are read again,
-// each in one transaction, and keep what that read finds; in neither means unknown for the day.
-func resolveStatusConflicts(ctx context.Context, rdb *redis.Client, members map[string][]string, latestKey, outdatedKey string) error {
-	inLatest := make(map[string]struct{}, len(members[latestKey]))
-	for _, id := range members[latestKey] {
-		inLatest[id] = struct{}{}
+// Tracking keeps a device in at most one set of a group (latest/outdated, a day's versions, a day's
+// channels), moving it in one transaction. The sets are read apart, so a device that moves during the
+// reads can show up in two of them; such devices are read again, each in one transaction, and keep
+// what that read finds. In none of them means unknown for the day.
+func resolveExclusiveSets(ctx context.Context, rdb *redis.Client, members map[string][]string, keys []string) error {
+	if len(keys) < 2 {
+		return nil
 	}
-	var both []string
-	for _, id := range members[outdatedKey] {
-		if _, ok := inLatest[id]; ok {
-			both = append(both, id)
+	seen := map[string]int{}
+	var conflicts []string
+	for _, key := range keys {
+		for _, id := range members[key] {
+			seen[id]++
+			if seen[id] == 2 {
+				conflicts = append(conflicts, id)
+			}
 		}
 	}
-	if len(both) == 0 {
+	if len(conflicts) == 0 {
 		return nil
 	}
 
-	notLatest := map[string]bool{}
-	notOutdated := map[string]bool{}
-	const chunkSize = telemetryCommandBatch / 2
-	for start := 0; start < len(both); start += chunkSize {
-		chunk := both[start:min(start+chunkSize, len(both))]
-		latest := make([]*redis.BoolCmd, len(chunk))
-		outdated := make([]*redis.BoolCmd, len(chunk))
+	absent := make(map[string]map[string]bool, len(keys))
+	for _, key := range keys {
+		absent[key] = map[string]bool{}
+	}
+	chunkSize := max(1, telemetryCommandBatch/len(keys))
+	for start := 0; start < len(conflicts); start += chunkSize {
+		chunk := conflicts[start:min(start+chunkSize, len(conflicts))]
+		cmds := make([][]*redis.BoolCmd, len(chunk))
 		if _, err := rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
 			for i, id := range chunk {
-				latest[i] = pipe.SIsMember(ctx, latestKey, id)
-				outdated[i] = pipe.SIsMember(ctx, outdatedKey, id)
+				cmds[i] = make([]*redis.BoolCmd, len(keys))
+				for j, key := range keys {
+					cmds[i][j] = pipe.SIsMember(ctx, key, id)
+				}
 			}
 			return nil
 		}); err != nil {
 			return err
 		}
 		for i, id := range chunk {
-			if !latest[i].Val() {
-				notLatest[id] = true
-			}
-			if !outdated[i].Val() {
-				notOutdated[id] = true
+			for j, key := range keys {
+				if !cmds[i][j].Val() {
+					absent[key][id] = true
+				}
 			}
 		}
 	}
-	members[latestKey] = slices.DeleteFunc(members[latestKey], func(id string) bool { return notLatest[id] })
-	members[outdatedKey] = slices.DeleteFunc(members[outdatedKey], func(id string) bool { return notOutdated[id] })
+	for _, key := range keys {
+		if len(absent[key]) > 0 {
+			members[key] = slices.DeleteFunc(members[key], func(id string) bool { return absent[key][id] })
+		}
+	}
 	return nil
 }
 
@@ -367,7 +378,9 @@ func memberSet(members map[string][]string, prefix string, values []string) map[
 // aggregateTelemetry returns the JSON document telemetry.lua used to return, for the apps in q.apps, or
 // every app with requests in the period when q.apps is empty. All apps go through one pass, so a device
 // that reports to several of them counts once. Period breakdowns take each (app, device) at its last known
-// value per field; daily buckets use that day's state.
+// value per field; daily buckets use that day's state. With q.newestPublished, period latest and outdated
+// compare each device's last version with the newest one published now, because a device that stopped
+// checking stays latest in its last report after newer releases ship.
 func aggregateTelemetry(ctx context.Context, rdb *redis.Client, keys []string, q telemetryQuery) (string, error) {
 	appName := "*"
 	if len(q.apps) > 0 {
@@ -410,6 +423,21 @@ func aggregateTelemetry(ctx context.Context, rdb *redis.Client, keys []string, q
 		apps = slices.Compact(apps)
 	}
 	logrus.Debugf("Telemetry found apps: %v", apps)
+
+	// Mongo is read while Redis is, so the published versions add no time unless they take longer.
+	newestLoaded := make(chan newestVersions, 1)
+	if q.newestPublished != nil && len(apps) > 0 {
+		go func() {
+			loaded, loadErr := q.newestPublished(ctx, apps)
+			if loadErr != nil {
+				logrus.Errorf("Error loading newest published versions for telemetry apps %v, keeping reported statuses: %v", apps, loadErr)
+				loaded = nil
+			}
+			newestLoaded <- loaded
+		}()
+	} else {
+		newestLoaded <- nil
+	}
 
 	knownKeys := make([]string, len(apps))
 	for i, app := range apps {
@@ -525,6 +553,22 @@ func aggregateTelemetry(ctx context.Context, rdb *redis.Client, keys []string, q
 			base := statsPrefix + app
 			logrus.Debugf("Telemetry processing date %s for app %s: base_pattern=%s", date, app, base)
 			period := periods[app]
+			latestKey := base + ":clients_using_latest_version:" + date
+			outdatedKey := base + ":clients_outdated:" + date
+			var versionKeys, channelKeys []string
+			for _, sk := range setKeys[date][app] {
+				switch sk.field {
+				case fieldVersion:
+					versionKeys = append(versionKeys, sk.key)
+				case fieldChannel:
+					channelKeys = append(channelKeys, sk.key)
+				}
+			}
+			for _, group := range [][]string{{latestKey, outdatedKey}, versionKeys, channelKeys} {
+				if err := resolveExclusiveSets(ctx, rdb, members, group); err != nil {
+					return "", err
+				}
+			}
 
 			var channelSet, platformSet, archSet map[string]struct{}
 			if hasFilters {
@@ -565,11 +609,6 @@ func aggregateTelemetry(ctx context.Context, rdb *redis.Client, keys []string, q
 			}
 
 			day.requests += requests
-			latestKey := base + ":clients_using_latest_version:" + date
-			outdatedKey := base + ":clients_outdated:" + date
-			if err := resolveStatusConflicts(ctx, rdb, members, latestKey, outdatedKey); err != nil {
-				return "", err
-			}
 			latestCount, outdatedCount := 0, 0
 			for _, id := range members[latestKey] {
 				d := period.device(id)
@@ -657,6 +696,10 @@ func aggregateTelemetry(ctx context.Context, rdb *redis.Client, keys []string, q
 		}
 	}
 
+	newest := <-newestLoaded
+	parsed := versionCache{}
+	var statusFromPublished, appClientsInScope int
+
 	// Period totals take each device at its last known state in each app, and count it once per value
 	// across apps. Filters match that last state too.
 	var periodClients int64
@@ -677,13 +720,21 @@ func aggregateTelemetry(ctx context.Context, rdb *redis.Client, keys []string, q
 				c.period = true
 				periodClients++
 			}
-			d.fields[fieldStatus].addTo(statusSets, id, nil)
+			appClientsInScope++
+			if status, ok := publishedStatus(newest, parsed, app, d); ok {
+				statusSets.add(status, id)
+				statusFromPublished++
+			} else {
+				d.fields[fieldStatus].addTo(statusSets, id, nil)
+			}
 			d.fields[fieldVersion].addTo(versionSets, id, nil)
 			d.fields[fieldPlatform].addTo(platformSets, id, q.platforms)
 			d.fields[fieldArch].addTo(archSets, id, q.architectures)
 			d.fields[fieldChannel].addTo(channelSets, id, q.channels)
 		}
 	}
+	logrus.Debugf("Telemetry period statuses compared with newest published versions: %d of %d app clients (published groups: %d)",
+		statusFromPublished, appClientsInScope, len(newest))
 	statusCounts := statusSets.counts()
 	versionCounts := versionSets.counts()
 	platformCounts := platformSets.counts()

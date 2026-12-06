@@ -199,6 +199,29 @@ func (c *appRepository) sortVersionPipeline() mongo.Pipeline {
 
 // versionSortStages sorts documents by their "version" field, newest first.
 func versionSortStages() mongo.Pipeline {
+	return sortByVersionParts(func(part bson.D) bson.D {
+		return bson.D{{Key: "$toInt", Value: part}}
+	})
+}
+
+// LenientVersionSortStages sorts in the same order as versionSortStages, for reads that span many apps:
+// a version part that is not a number sorts below every number in its place, and one past the int range
+// is still compared, where versionSortStages fails the whole aggregation on either.
+func LenientVersionSortStages() mongo.Pipeline {
+	return sortByVersionParts(func(part bson.D) bson.D {
+		return bson.D{{Key: "$convert", Value: bson.D{
+			{Key: "input", Value: part},
+			{Key: "to", Value: "long"},
+			{Key: "onError", Value: nil},
+			{Key: "onNull", Value: nil},
+		}}}
+	})
+}
+
+func sortByVersionParts(toNumber func(part bson.D) bson.D) mongo.Pipeline {
+	part := func(i int) bson.D {
+		return toNumber(bson.D{{Key: "$arrayElemAt", Value: bson.A{"$versions_arr", i}}})
+	}
 	return mongo.Pipeline{
 		{{Key: "$addFields", Value: bson.D{
 			{Key: "versions_arr", Value: bson.D{
@@ -206,26 +229,10 @@ func versionSortStages() mongo.Pipeline {
 			}},
 		}}},
 		{{Key: "$addFields", Value: bson.D{
-			{Key: "major_v", Value: bson.D{
-				{Key: "$toInt", Value: bson.D{
-					{Key: "$arrayElemAt", Value: bson.A{"$versions_arr", 0}},
-				}},
-			}},
-			{Key: "minor_v", Value: bson.D{
-				{Key: "$toInt", Value: bson.D{
-					{Key: "$arrayElemAt", Value: bson.A{"$versions_arr", 1}},
-				}},
-			}},
-			{Key: "patch_v", Value: bson.D{
-				{Key: "$toInt", Value: bson.D{
-					{Key: "$arrayElemAt", Value: bson.A{"$versions_arr", 2}},
-				}},
-			}},
-			{Key: "build_v", Value: bson.D{
-				{Key: "$toInt", Value: bson.D{
-					{Key: "$arrayElemAt", Value: bson.A{"$versions_arr", 3}},
-				}},
-			}},
+			{Key: "major_v", Value: part(0)},
+			{Key: "minor_v", Value: part(1)},
+			{Key: "patch_v", Value: part(2)},
+			{Key: "build_v", Value: part(3)},
 		}}},
 		{{Key: "$sort", Value: bson.D{
 			{Key: "major_v", Value: -1},

@@ -1,9 +1,11 @@
 package info
 
 import (
+	"context"
 	"encoding/json"
 	"faynoSync/server/utils"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -154,6 +156,12 @@ func GetTelemetry(c *gin.Context, rdb *redis.Client, db *mongo.Database) {
 		platforms:     filterPlatforms,
 		architectures: filterArchitectures,
 		debug:         logrus.GetLevel() == logrus.DebugLevel,
+	}
+	// Compared with what is published now, so only a period that ends today; a past day keeps its statuses.
+	if db != nil && slices.Contains(dateRange, time.Now().UTC().Format("2006-01-02")) {
+		query.newestPublished = func(ctx context.Context, apps []string) (newestVersions, error) {
+			return loadNewestPublished(ctx, db, admin, apps)
+		}
 	}
 
 	keys, err := scanTelemetryKeys(ctx, rdb, admin)
