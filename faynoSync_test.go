@@ -7329,6 +7329,7 @@ func TestTelemetryWithVariousParams(t *testing.T) {
 					"clients_using_latest_version": float64(0),
 					"clients_outdated":             float64(1),
 					"total_active_apps":            float64(1),
+					"active_apps":                  []interface{}{map[string]interface{}{"app_name": "testapp", "unique_clients": float64(1)}},
 				},
 				"versions": map[string]interface{}{
 					"used_versions_count": float64(1),
@@ -7387,6 +7388,7 @@ func TestTelemetryWithVariousParams(t *testing.T) {
 					"clients_using_latest_version": float64(0),
 					"clients_outdated":             float64(1),
 					"total_active_apps":            float64(1),
+					"active_apps":                  []interface{}{map[string]interface{}{"app_name": "testapp", "unique_clients": float64(1)}},
 				},
 				"versions": map[string]interface{}{
 					"used_versions_count": float64(1),
@@ -7444,6 +7446,7 @@ func TestTelemetryWithVariousParams(t *testing.T) {
 					"clients_using_latest_version": float64(0),
 					"clients_outdated":             float64(1),
 					"total_active_apps":            float64(1),
+					"active_apps":                  []interface{}{map[string]interface{}{"app_name": "testapp", "unique_clients": float64(1)}},
 				},
 				"versions": map[string]interface{}{
 					"used_versions_count": float64(1),
@@ -7501,6 +7504,7 @@ func TestTelemetryWithVariousParams(t *testing.T) {
 					"clients_using_latest_version": float64(0),
 					"clients_outdated":             float64(1),
 					"total_active_apps":            float64(1),
+					"active_apps":                  []interface{}{map[string]interface{}{"app_name": "testapp", "unique_clients": float64(1)}},
 				},
 				"versions": map[string]interface{}{
 					"used_versions_count": float64(1),
