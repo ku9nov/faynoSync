@@ -4,6 +4,7 @@ import { useChannelQuery } from '@/hooks/use-query/useChannelQuery';
 import { usePlatformQuery } from '@/hooks/use-query/usePlatformQuery';
 import { useArchitectureQuery } from '@/hooks/use-query/useArchitectureQuery';
 import { useUploadQuery } from '@/hooks/use-query/useUploadQuery';
+import { isUploadCancelled, useUploadProgress } from '@/hooks/useUploadProgress';
 import { AdvancedModal } from '@/components/common/AdvancedModal';
 import { Dropdown } from '@/components/common/Dropdown';
 import { FlagCheckbox } from '@/components/common/FlagCheckbox';
@@ -56,6 +57,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({ onClose, initialAppNam
   const { platforms } = usePlatformQuery();
   const { architectures } = useArchitectureQuery();
   const { upload, isLoading } = useUploadQuery();
+  const { progress, track, cancel } = useUploadProgress();
 
   // Get selected platform and its updaters
   const selectedPlatform = platforms.find(p => p.PlatformName === formData.platform);
@@ -102,13 +104,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({ onClose, initialAppNam
         ...(formData.updater === 'tauri' && formData.signature && { signature: formData.signature }),
       };
       
-      await upload(uploadData);
+      await track(uploadData.files, (request) => upload(uploadData, request));
       setUploadError(null);
       setIsSuccess(true);
       setTimeout(() => {
         onClose();
       }, 500);
     } catch (e) {
+      if (isUploadCancelled(e)) return;
       const error = e as ApiError;
       console.error('Upload failed:', error);
       // Extract error message from API response
@@ -143,6 +146,9 @@ export const UploadModal: React.FC<UploadModalProps> = ({ onClose, initialAppNam
       }}
       onFilesChange={setFiles}
       files={files}
+      uploadProgress={progress}
+      onCancelUpload={cancel}
+      cancelledMessage="Upload cancelled. Nothing was saved."
     >
       {!Array.isArray(apps) || apps.length === 0 ? (
         <div className="text-theme-primary text-center py-8">

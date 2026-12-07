@@ -10,6 +10,7 @@ import { DeleteAppConfirmationModal } from '@/components/modals/DeleteAppConfirm
 import { CiUploadCommandModal } from '@/components/modals/CiUploadCommandModal';
 import { useSearchParams } from 'react-router-dom';
 import axiosInstance, { type ApiError } from '@/config/axios';
+import type { UploadRequestOptions } from '@/hooks/useUploadProgress';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@/hooks/useSearch.ts';
 import { useFavoriteApps } from '@/hooks/useFavoriteApps';
@@ -347,9 +348,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
     version: string;
     channel: string;
     rollout?: number;
-  }) => {
+  }, request?: UploadRequestOptions) => {
     if (selectedVersion) {
-      await updateApp(selectedVersion.ID, data);
+      await updateApp(selectedVersion.ID, data, request);
       queryClient.invalidateQueries({ queryKey: ['apps'] });
       // Force a refetch to ensure we have the latest data
       await queryClient.refetchQueries({ queryKey: ['apps'] });

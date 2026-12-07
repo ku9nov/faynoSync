@@ -8,6 +8,7 @@ interface BaseModalProps {
   onClose: () => void;
   children: React.ReactNode;
   isLoading?: boolean;
+  loadingMessage?: string;
   isSuccess?: boolean;
   successMessage?: string;
   error?: { error: string; details?: string } | null;
@@ -20,6 +21,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
   onClose,
   children,
   isLoading = false,
+  loadingMessage,
   isSuccess = false,
   successMessage = 'Operation completed successfully!',
   error = null,
@@ -33,6 +35,7 @@ export const BaseModal: React.FC<BaseModalProps> = ({
       <div className={`${MODAL_SURFACE} ${className}`}>
         <ModalFeedback
           isLoading={isLoading}
+          loadingMessage={loadingMessage}
           isSuccess={isSuccess}
           successMessage={successMessage}
           error={error}

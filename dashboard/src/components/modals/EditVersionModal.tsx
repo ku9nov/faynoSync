@@ -14,6 +14,8 @@ import { getPlatformIcon } from '@/utils/platformIcon';
 import { Dropdown } from '@/components/common/Dropdown';
 import { FlagCheckbox } from '@/components/common/FlagCheckbox';
 import { ModalFeedback } from '@/components/common/ModalFeedback';
+import { UploadProgressPanel } from '@/components/common/UploadProgressPanel';
+import { isUploadCancelled, useUploadProgress, type UploadRequestOptions } from '@/hooks/useUploadProgress';
 import {
   ACTION_BUTTON,
   ACTION_GROUP,
@@ -68,7 +70,7 @@ interface EditVersionModalProps {
     channel: string;
     updater?: string;
     rollout: number;
-  }) => void;
+  }, request?: UploadRequestOptions) => void | Promise<void>;
 }
 interface ErrorResponse {
   error: string;
@@ -233,6 +235,8 @@ export const EditVersionModal: React.FC<EditVersionModalProps> = ({
   const { toastSuccess, toastError } = useToast();
   const [error, setError] = useState<{ error: string; details?: string } | null>(null);
   const [isPublishingTuf, setIsPublishingTuf] = useState(false);
+  const { progress: uploadProgress, track: trackUpload, cancel: cancelUpload } = useUploadProgress();
+  const uploadingFiles = uploadProgress.phase === 'sending';
 
   // Get app data to check if TUF is enabled
   const { data: appData } = useQuery<AppListItem | null>({
@@ -368,12 +372,19 @@ export const EditVersionModal: React.FC<EditVersionModalProps> = ({
         rollout: rollout,
       };
 
-      await onSave(requestData);
+      if (selectedFiles.length > 0) {
+        await trackUpload(selectedFiles, async (request) => {
+          await onSave(requestData, request);
+        });
+      } else {
+        await onSave(requestData);
+      }
       setIsSuccess(true);
       setTimeout(() => {
         onClose();
       }, 500);
     } catch (err) {
+      if (isUploadCancelled(err)) return;
       const axiosError = err as AxiosError<ErrorResponse>;
       if (axiosError.response?.data) {
         setError({
@@ -767,6 +778,7 @@ export const EditVersionModal: React.FC<EditVersionModalProps> = ({
         title={`Edit version ${version}`}
         onClose={onClose}
         isLoading={isLoading}
+        loadingMessage={uploadingFiles ? 'Uploading…' : undefined}
         isSuccess={isSuccess}
         successMessage="Changes saved successfully!"
         error={error}
@@ -1052,13 +1064,18 @@ export const EditVersionModal: React.FC<EditVersionModalProps> = ({
           <p className={SECTION}>Staged rollout</p>
           <RolloutSlider value={rollout} channel={channel} onChange={setRollout} />
 
-          <div className={`mt-8 ${MODAL_FOOTER_STICKY}`}>
+          <div className={`mt-8 ${MODAL_FOOTER_STICKY} flex-wrap`}>
+            <UploadProgressPanel
+              progress={uploadProgress}
+              cancelledMessage="Upload cancelled. Nothing was saved, the version is unchanged."
+            />
             <button
               type="button"
-              onClick={onClose}
+              onClick={uploadingFiles ? cancelUpload : onClose}
+              disabled={uploadProgress.phase === 'processing'}
               className={BTN_GHOST}
             >
-              Cancel
+              {uploadingFiles ? 'Cancel upload' : 'Cancel'}
             </button>
             <button
               type="submit"
