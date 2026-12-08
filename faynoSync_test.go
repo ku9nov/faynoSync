@@ -12350,10 +12350,23 @@ func TestWebhooksSecretsSealedAtRest(t *testing.T) {
 		after := raw()
 		assert.Equal(t, before["url"], after["url"])
 		assert.Equal(t, before["secret"], after["secret"])
-		assert.Len(t, listWebhooks(t, authToken, idTeamApp), 1, "the webhook stays listable")
+		listed := listWebhooks(t, authToken, idTeamApp)
+		require.Len(t, listed, 1, "the webhook stays listable")
+		assert.Contains(t, listed[0].Problem, "SECRETS_ENCRYPTION_KEY is not set")
 
 		w := serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+hook.ID, `{"name": "renamed"}`)
 		assert.Equal(t, http.StatusOK, w.Code, "a change without secrets needs no key: %s", w.Body.String())
+	})
+
+	t.Run("under another key the owner is told what to re-enter", func(t *testing.T) {
+		key := viper.GetString(webhooks.EnvSecretsKey)
+		viper.Set(webhooks.EnvSecretsKey, "another-secrets-encryption-key-0123456789")
+		t.Cleanup(func() { viper.Set(webhooks.EnvSecretsKey, key) })
+
+		listed := listWebhooks(t, authToken, idTeamApp)
+		require.Len(t, listed, 1)
+		assert.Empty(t, listed[0].URL)
+		assert.Contains(t, listed[0].Problem, "edit the webhook and enter the URL again")
 	})
 }
 
@@ -12618,7 +12631,7 @@ func TestWebhooksDiscordCardEditedInPlace(t *testing.T) {
 	}, webhookWait, 50*time.Millisecond)
 	state, err := redisClient.Get(context.TODO(), stateKey).Result()
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"message_id":"5001"}`, state)
+	assert.JSONEq(t, `{"message_id":"5001","target":"`+strings.TrimPrefix(discord.URL, "http://")+`/api/webhooks/9?thread_id=77"}`, state, "the card is tied to the webhook and thread, not to the token")
 
 	addArtifactToVersion(t, versionID, appName, "1.0.0", "testapp.dmg")
 	edited := discord.next(t)
@@ -12777,10 +12790,54 @@ func TestWebhooksSlackBotSettings(t *testing.T) {
 		assert.Equal(t, "#builds", listWebhooks(t, authToken, appID)[0].Channel)
 	})
 
+	// To verify: in PutSlackSettings skip the Token check when no token is sent; the stored
+	// token is replaced and the channel-only change answers 200.
+	t.Run("a token the key does not open", func(t *testing.T) {
+		key := viper.GetString(webhooks.EnvSecretsKey)
+		viper.Set(webhooks.EnvSecretsKey, "another-secrets-encryption-key-0123456789")
+		t.Cleanup(func() { viper.Set(webhooks.EnvSecretsKey, key) })
+		rawSlackSettings := func() bson.M {
+			var doc bson.M
+			require.NoError(t, mongoDatabase.Collection("slack_settings").FindOne(context.TODO(), bson.M{"owner": "admin"}).Decode(&doc))
+			return doc
+		}
+		before := rawSlackSettings()
+
+		w := serveWebhookAPI(t, authToken, "GET", "/settings/slack", "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var view webhooks.SlackSettingsView
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &view))
+		assert.True(t, view.Configured)
+		assert.Contains(t, view.Problem, "cannot be decrypted with SECRETS_ENCRYPTION_KEY; save the token again in Settings")
+
+		w = serveWebhookAPI(t, authToken, "PUT", "/settings/slack", `{"default_channel": "#elsewhere"}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "token is required: Slack bot token: a stored secret cannot be decrypted")
+		after := rawSlackSettings()
+		assert.Equal(t, before["bot_token"], after["bot_token"], "the sealed token stays")
+		assert.Equal(t, before["default_channel"], after["default_channel"])
+
+		w = serveWebhookAPI(t, authToken, "POST", "/webhooks", slackBotBody("#releases", "tuf.bump.failed"))
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "save the token again in Settings")
+		w = serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+hook.ID, `{"channel": "#other"}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code, "an enabled webhook needs a readable token: %s", w.Body.String())
+	})
+
 	t.Run("removing the token", func(t *testing.T) {
 		w := serveWebhookAPI(t, authToken, "DELETE", "/settings/slack", "")
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		assert.JSONEq(t, `{"deleted": true}`, w.Body.String())
+
+		disabled := `{"app_id":"` + appID + `","name":"later","format":"slack_bot","channel":"#releases","enabled":false,"events":["tuf.bump.failed"]}`
+		w = serveWebhookAPI(t, authToken, "POST", "/webhooks", disabled)
+		require.Equal(t, http.StatusCreated, w.Code, "a disabled one can be created before the token: %s", w.Body.String())
+		var created struct {
+			Webhook webhooks.WebhookView `json:"webhook"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+		assert.False(t, created.Webhook.Enabled)
+		serveWebhookAPI(t, authToken, "DELETE", "/webhooks/"+created.Webhook.ID, "")
 
 		w = serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+hook.ID, `{"channel": "#other"}`)
 		assert.Equal(t, http.StatusBadRequest, w.Code, "an enabled slack_bot webhook needs the token: %s", w.Body.String())

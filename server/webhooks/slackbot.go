@@ -82,6 +82,8 @@ type SlackSettingsView struct {
 	DefaultChannel string     `json:"default_channel,omitempty"`
 	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
 	UpdatedBy      string     `json:"updated_by,omitempty"`
+	// Problem says why the saved token cannot be read, and what fixes it.
+	Problem string `json:"problem,omitempty"`
 }
 
 func (s *SlackSettings) View() SlackSettingsView {
@@ -89,7 +91,7 @@ func (s *SlackSettings) View() SlackSettingsView {
 		return SlackSettingsView{}
 	}
 	updatedAt := s.UpdatedAt
-	return SlackSettingsView{
+	view := SlackSettingsView{
 		Configured:     true,
 		TeamID:         s.TeamID,
 		TeamName:       s.TeamName,
@@ -99,6 +101,10 @@ func (s *SlackSettings) View() SlackSettingsView {
 		UpdatedAt:      &updatedAt,
 		UpdatedBy:      s.UpdatedBy,
 	}
+	if _, err := s.Token(); err != nil {
+		view.Problem = err.Error()
+	}
+	return view
 }
 
 func ValidateSlackToken(token string) error {

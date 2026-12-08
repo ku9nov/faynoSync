@@ -52,6 +52,8 @@ export interface Webhook {
   created_at: string;
   updated_at: string;
   last_delivery?: WebhookLastDelivery;
+  // Why the stored URL or signing secret cannot be read; deliveries fail until it is fixed.
+  problem?: string;
 }
 
 export interface WebhookAttempt {

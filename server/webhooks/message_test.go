@@ -484,6 +484,9 @@ func TestDiscordTarget(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://discord.com/api/webhooks/1/tok/messages/77?thread_id=5", target)
 
+	assert.Equal(t, "discord.com/api/webhooks/1?thread_id=5", discordWebhookOf("https://Discord.com/api/webhooks/1/tok/?thread_id=5"))
+	assert.Equal(t, discordWebhookOf("https://discord.com/api/webhooks/1/tok"), discordWebhookOf("https://discord.com/api/webhooks/1/new-token"), "a new token is the same webhook")
+
 	assert.True(t, isSnowflake("1234567890123456789"))
 	for _, id := range []string{"", "12a", "../1", strings.Repeat("1", 21)} {
 		assert.False(t, isSnowflake(id), id)
@@ -615,6 +618,35 @@ func TestDiscordCardIsPostedOnceAndEdited(t *testing.T) {
 	state, err := getMessageState(ctx, s.rdb, buildMessageStateKey(hook.ID, versionID), &discordMessenger{})
 	require.NoError(t, err)
 	assert.Equal(t, "1002", state.MessageID)
+}
+
+// To verify: drop the Target check in discordMessenger.update; the card posted by webhook 1
+// is edited through webhook 2 instead of posted there anew.
+func TestDiscordCardFollowsTheWebhook(t *testing.T) {
+	server, recorded, _ := discordServer(t)
+	versionID := primitive.NewObjectID()
+	versions := &fakeVersions{versions: map[primitive.ObjectID]*model.SpecificAppWithoutIDs{}}
+	s := &service{rdb: miniRedis(t), versions: versions, client: policy(true).newClient()}
+	hook := &Webhook{ID: primitive.NewObjectID(), Format: FormatDiscord, Enabled: true}
+	version := storedVersion(versionID, false, "a.exe")
+	versions.set(version)
+
+	for _, path := range []string{"/api/webhooks/1/tok", "/api/webhooks/1/new-token", "/api/webhooks/2/other", "/api/webhooks/2/other?thread_id=9"} {
+		hook.URL = server.URL + path
+		result := s.attempt(context.Background(), hook, versionDelivery(t, hook, EventVersionUploaded, version))
+		require.True(t, result.success, "%s: %s", path, result.log.Error)
+	}
+
+	var got []string
+	for _, r := range recorded() {
+		got = append(got, r.method+" "+r.path+"?"+r.query.Get("thread_id"))
+	}
+	assert.Equal(t, []string{
+		"POST /api/webhooks/1/tok?",
+		"PATCH /api/webhooks/1/new-token/messages/1001?",
+		"POST /api/webhooks/2/other?",
+		"POST /api/webhooks/2/other?9",
+	}, got)
 }
 
 func TestDiscordCardDeletedVersion(t *testing.T) {

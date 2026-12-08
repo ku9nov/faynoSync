@@ -122,10 +122,12 @@ type WebhookView struct {
 	CreatedAt    time.Time     `json:"created_at"`
 	UpdatedAt    time.Time     `json:"updated_at"`
 	LastDelivery *LastDelivery `json:"last_delivery,omitempty"`
+	// Problem says why the URL or signing secret cannot be read, and what fixes it.
+	Problem string `json:"problem,omitempty"`
 }
 
 func (w *Webhook) View() WebhookView {
-	return WebhookView{
+	view := WebhookView{
 		ID:           w.ID.Hex(),
 		AppID:        w.AppID.Hex(),
 		Name:         w.Name,
@@ -140,6 +142,10 @@ func (w *Webhook) View() WebhookView {
 		UpdatedAt:    w.UpdatedAt,
 		LastDelivery: w.LastDelivery,
 	}
+	if w.openErr != nil {
+		view.Problem = w.openErr.Error()
+	}
+	return view
 }
 
 type DeliveryView struct {

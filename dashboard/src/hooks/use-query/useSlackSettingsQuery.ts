@@ -11,6 +11,8 @@ export interface SlackSettings {
   default_channel?: string;
   updated_at?: string;
   updated_by?: string;
+  // Why the saved token cannot be read; deliveries fail until it is saved again.
+  problem?: string;
 }
 
 export interface SlackSettingsUpdate {

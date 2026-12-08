@@ -493,6 +493,14 @@ describe('Slack', () => {
     expect(currentLocation()).toBe('/settings/slack');
   });
 
+  it('says when the saved token cannot be read', async () => {
+    const problem = 'Slack bot token: a stored secret cannot be decrypted with SECRETS_ENCRYPTION_KEY; save the token again in Settings';
+    server.use(route('get', '/settings/slack', () => HttpResponse.json({ ...configured, problem })));
+    renderSlack();
+    expect(await screen.findByTestId('slack-problem')).toHaveTextContent(problem);
+    expect(within(screen.getByTestId('slack-status')).getByText('Acme')).toBeInTheDocument();
+  });
+
   it('saves a token, which never comes back', async () => {
     server.use(route('put', '/settings/slack', () => HttpResponse.json(configured)));
     const { user } = renderSlack();

@@ -86,6 +86,11 @@ export const SlackSettings: React.FC = () => {
               Updated {formatDate(settings.updated_at)}
               {settings.updated_by && ` by ${settings.updated_by}`}
             </p>
+            {settings.problem && (
+              <p className="text-amber-300" data-testid="slack-problem">
+                {settings.problem}
+              </p>
+            )}
           </div>
         ) : (
           <p className="text-sm text-theme-primary opacity-80">

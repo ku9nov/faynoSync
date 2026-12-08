@@ -111,6 +111,8 @@ func TestWebhookSealOpen(t *testing.T) {
 	assert.ErrorIs(t, moved.openErr, ErrSecretUnreadable)
 	assert.Contains(t, moved.openErr.Error(), "enter the URL again")
 	assert.Empty(t, moved.URL)
+	assert.Equal(t, moved.openErr.Error(), moved.View().Problem)
+	assert.Empty(t, stored.View().Problem)
 
 	rotated := &Webhook{ID: hook.ID, SealedURL: hook.SealedURL, SealedSecret: "whsec_plain"}
 	rotated.open()
@@ -180,6 +182,9 @@ func TestSlackSettingsToken(t *testing.T) {
 	_, err = other.Token()
 	assert.ErrorIs(t, err, ErrSecretUnreadable, "a token copied to another admin")
 	assert.Contains(t, err.Error(), "save the token again in Settings")
+	assert.Equal(t, err.Error(), other.View().Problem)
+	assert.True(t, other.View().Configured)
+	assert.Empty(t, settings.View().Problem)
 
 	withSecretsKey(t, "")
 	settings.open()

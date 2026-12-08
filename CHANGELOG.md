@@ -16,7 +16,7 @@
 - New `version.uploaded` event, for every format except Slack incoming webhooks.
 - Discord and Slack messages link each artifact.
 - Slack bot mode: per-admin bot token in `GET`/`PUT`/`DELETE /settings/slack`, checked with Slack on save and never returned; webhooks with `format: "slack_bot"` post to their `channel`.
-- Webhook URLs, signing secrets and Slack bot tokens are stored encrypted with `SECRETS_ENCRYPTION_KEY` (AES-256-GCM); without the key they cannot be saved (`503`).
+- Webhook URLs, signing secrets and Slack bot tokens are stored encrypted with `SECRETS_ENCRYPTION_KEY` (AES-256-GCM); without the key they cannot be saved (`503`), and a value the key cannot read is reported as `problem` on the webhook and in Slack settings.
 - Dashboard: Settings → Slack tab; the webhook form has a Slack mode toggle (incoming webhook or bot) with a channel field, and lists the channel of bot webhooks.
 
 ### Fixed

@@ -183,6 +183,11 @@ export const WebhooksSection: React.FC<WebhooksSectionProps> = ({ appId, formatD
                       <span>No deliveries yet</span>
                     )}
                   </div>
+                  {webhook.problem && (
+                    <p className="mt-1 text-xs text-amber-300" data-testid="webhook-problem">
+                      {webhook.problem}
+                    </p>
+                  )}
                 </div>
                 <span className={ACTION_GROUP}>
                   <button

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -65,10 +66,14 @@ func (m *discordMessenger) post(ctx context.Context, msg message) (messageState,
 		return messageState{}, nil
 	}
 	logrus.Debugf("Discord message %s posted", created.ID)
-	return messageState{MessageID: created.ID}, nil
+	return messageState{MessageID: created.ID, Target: discordWebhookOf(m.url)}, nil
 }
 
 func (m *discordMessenger) update(ctx context.Context, state messageState, msg message) error {
+	// The URL now points at another webhook or thread, which cannot edit the message.
+	if state.Target != discordWebhookOf(m.url) {
+		return errMessageGone
+	}
 	target, err := discordTarget(m.url, state.MessageID, false)
 	if err != nil {
 		return err
@@ -141,6 +146,24 @@ func discordTarget(raw, messageID string, wait bool) (string, error) {
 	}
 	target.RawQuery = query.Encode()
 	return target.String(), nil
+}
+
+// discordWebhookOf names the webhook and thread a message belongs to: the URL without its
+// last segment, the token, so a new token for the same webhook keeps editing the card.
+func discordWebhookOf(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	path := strings.TrimSuffix(parsed.EscapedPath(), "/")
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		path = path[:i]
+	}
+	target := strings.ToLower(parsed.Host) + path
+	if thread := parsed.Query().Get("thread_id"); thread != "" {
+		target += "?thread_id=" + url.QueryEscape(thread)
+	}
+	return target
 }
 
 func isSnowflake(id string) bool {

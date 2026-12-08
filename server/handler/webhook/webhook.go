@@ -120,6 +120,7 @@ func Create(c *gin.Context, repository db.AppRepository, database *mongo.Databas
 	}
 	url := strings.TrimSpace(req.URL)
 	channel := strings.TrimSpace(req.Channel)
+	enabled := req.Enabled == nil || *req.Enabled
 	if req.Format == webhooks.FormatSlackBot {
 		if url != "" {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "a slack_bot webhook has no url, set channel instead"})
@@ -129,7 +130,8 @@ func Create(c *gin.Context, repository db.AppRepository, database *mongo.Databas
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
-		if !requireSlackBot(c, ctx, database, app.Owner) {
+		// Like on update, a disabled one can be saved before the token is.
+		if enabled && !requireSlackBot(c, ctx, database, app.Owner) {
 			return
 		}
 	} else {
@@ -164,7 +166,7 @@ func Create(c *gin.Context, repository db.AppRepository, database *mongo.Databas
 		Channel:   channel,
 		Format:    req.Format,
 		Events:    events,
-		Enabled:   req.Enabled == nil || *req.Enabled,
+		Enabled:   enabled,
 		CreatedBy: requester,
 		CreatedAt: now,
 		UpdatedAt: now,

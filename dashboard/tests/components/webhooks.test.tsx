@@ -221,6 +221,15 @@ describe('slack bot webhooks', () => {
     return { user, dialog };
   };
 
+  it('says why a webhook cannot deliver', async () => {
+    const problem = 'webhook URL: a stored secret cannot be decrypted with SECRETS_ENCRYPTION_KEY; edit the webhook and enter the URL again';
+    withWebhooks({ ...discordHook, url: '', problem }, slackBotHook);
+    renderApp();
+    await screen.findByText('slack releases');
+    expect(within(rowOf(discordHook.name)).getByTestId('webhook-problem')).toHaveTextContent(problem);
+    expect(within(rowOf('slack releases')).queryByTestId('webhook-problem')).toBeNull();
+  });
+
   it('lists a slack bot webhook with its channel', async () => {
     withWebhooks(slackBotHook);
     renderApp();
