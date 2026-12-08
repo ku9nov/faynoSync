@@ -52,6 +52,7 @@ describe('router', () => {
     ['/settings', 'Settings'],
     ['/settings/tuf', 'Settings'],
     ['/settings/tokens', 'Settings'],
+    ['/settings/slack', 'Settings'],
   ])('serves %s behind the login', async (path, heading) => {
     localStorage.setItem('token', 'test-token');
     await renderApp(path);

@@ -82,6 +82,9 @@ type AppHandler interface {
 	RotateWebhookSecret(*gin.Context)
 	TestWebhook(*gin.Context)
 	ListWebhookDeliveries(*gin.Context)
+	GetSlackSettings(*gin.Context)
+	PutSlackSettings(*gin.Context)
+	DeleteSlackSettings(*gin.Context)
 }
 
 type appHandler struct {
@@ -411,4 +414,16 @@ func (ch *appHandler) TestWebhook(c *gin.Context) {
 
 func (ch *appHandler) ListWebhookDeliveries(c *gin.Context) {
 	webhook.ListDeliveries(c, ch.repository, ch.database)
+}
+
+func (ch *appHandler) GetSlackSettings(c *gin.Context) {
+	webhook.GetSlackSettings(c, ch.database)
+}
+
+func (ch *appHandler) PutSlackSettings(c *gin.Context) {
+	webhook.PutSlackSettings(c, ch.database)
+}
+
+func (ch *appHandler) DeleteSlackSettings(c *gin.Context) {
+	webhook.DeleteSlackSettings(c, ch.database)
 }

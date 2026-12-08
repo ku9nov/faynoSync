@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 const PayloadVersion = 1
 
 const (
+	EventVersionUploaded     = "version.uploaded"
 	EventVersionPublished    = "version.published"
 	EventVersionUnpublished  = "version.unpublished"
 	EventVersionDeleted      = "version.deleted"
@@ -19,9 +21,13 @@ const (
 	EventTufBumpFailed       = "tuf.bump.failed"
 	// EventPing is sent only by the test endpoint and cannot be subscribed to.
 	EventPing = "ping"
+	// EventVersionUpdated cannot be subscribed to either: it only edits the card a Discord or
+	// Slack bot webhook already shows for a version, after a change its own events do not cover.
+	EventVersionUpdated = "version.updated"
 )
 
 var SubscribableEvents = []string{
+	EventVersionUploaded,
 	EventVersionPublished,
 	EventVersionUnpublished,
 	EventVersionDeleted,
@@ -31,13 +37,14 @@ var SubscribableEvents = []string{
 	EventTufBumpFailed,
 }
 
+var versionEvents = []string{EventVersionUploaded, EventVersionPublished, EventVersionUnpublished, EventVersionDeleted}
+
 func IsSubscribableEvent(event string) bool {
-	for _, known := range SubscribableEvents {
-		if known == event {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(SubscribableEvents, event)
+}
+
+func isVersionEvent(event string) bool {
+	return event == EventVersionUpdated || slices.Contains(versionEvents, event)
 }
 
 type Envelope struct {

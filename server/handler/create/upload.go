@@ -9,6 +9,7 @@ import (
 	"faynoSync/server/utils/updaters"
 	"faynoSync/server/utils/updaters/sparkle"
 	"faynoSync/server/utils/updaters/velopack"
+	"faynoSync/server/webhooks"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -410,7 +411,7 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 	if appData, ok := results[0].(model.SpecificApp); ok {
 		c.JSON(http.StatusOK, gin.H{"uploadResult.Uploaded": appData.ID.Hex()})
 
-		NotifySlackForApp(repository, appData.ID, owner, rdb, viper.GetViper())
+		EmitVersionEvent(repository, appData.AppID, appData.ID, webhooks.EventVersionUploaded, uploadRequest.Username)
 	} else {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Invalid result type"})
 	}

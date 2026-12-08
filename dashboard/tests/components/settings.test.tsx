@@ -472,3 +472,101 @@ describe('CI/CD tokens', () => {
     expect(screen.getByText('No tokens found')).toBeInTheDocument();
   });
 });
+
+describe('Slack', () => {
+  const renderSlack = () => renderSettings('/settings/slack');
+  const configured = {
+    configured: true,
+    team_id: 'T1',
+    team_name: 'Acme',
+    bot_user_id: 'U1',
+    bot_user_name: 'faynosync',
+    default_channel: '#releases',
+    updated_at: '2026-12-01T10:00:00Z',
+    updated_by: 'admin',
+  };
+
+  it('is a settings tab', async () => {
+    const { user } = renderSettings();
+    await screen.findByTitle('dev');
+    await user.click(screen.getByRole('button', { name: 'Slack' }));
+    expect(currentLocation()).toBe('/settings/slack');
+  });
+
+  it('saves a token, which never comes back', async () => {
+    server.use(route('put', '/settings/slack', () => HttpResponse.json(configured)));
+    const { user } = renderSlack();
+    await screen.findByText(/^Not configured\./);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Bot token is required')).toBeInTheDocument();
+    expect(callsTo('PUT', '/settings/slack')).toHaveLength(0);
+
+    await user.type(screen.getByLabelText('Bot token'), ' xoxb-1-secret ');
+    await user.type(screen.getByLabelText('Default channel'), '#releases');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Slack settings saved')).toBeInTheDocument();
+    expect(lastCall('PUT', '/settings/slack').json).toEqual({ token: 'xoxb-1-secret', default_channel: '#releases' });
+    const status = screen.getByTestId('slack-status');
+    expect(within(status).getByText('Acme')).toBeInTheDocument();
+    expect(within(status).getByText('@faynosync')).toBeInTheDocument();
+    expect(within(status).getByText(/by admin$/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Bot token')).toHaveValue('');
+    expect(screen.getByLabelText('Bot token')).toHaveAttribute('type', 'password');
+    expect(screen.getByLabelText('Bot token')).toHaveAttribute('placeholder', 'Leave empty to keep the current token');
+    expect(screen.getByLabelText('Default channel')).toHaveValue('#releases');
+  });
+
+  it('changes the default channel without the token', async () => {
+    server.use(
+      route('get', '/settings/slack', () => HttpResponse.json(configured)),
+      route('put', '/settings/slack', () => HttpResponse.json({ ...configured, default_channel: 'C0123' })),
+    );
+    const { user } = renderSlack();
+    await waitFor(() => expect(screen.getByLabelText('Default channel')).toHaveValue('#releases'));
+    await user.clear(screen.getByLabelText('Default channel'));
+    await user.type(screen.getByLabelText('Default channel'), 'C0123');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Slack settings saved')).toBeInTheDocument();
+    expect(lastCall('PUT', '/settings/slack').json).toEqual({ default_channel: 'C0123' });
+    expect(screen.getByLabelText('Default channel')).toHaveValue('C0123');
+  });
+
+  it('shows the error of a rejected token', async () => {
+    server.use(
+      route('put', '/settings/slack', () => HttpResponse.json({ error: 'Slack rejected the token: invalid_auth' }, { status: 400 })),
+    );
+    const { user } = renderSlack();
+    await screen.findByText(/^Not configured\./);
+    await user.type(screen.getByLabelText('Bot token'), 'xoxb-wrong');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Slack rejected the token: invalid_auth')).toBeInTheDocument();
+    expect(screen.getByText(/^Not configured\./)).toBeInTheDocument();
+  });
+
+  it('removes the token only after confirmation', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    server.use(
+      route('get', '/settings/slack', () => HttpResponse.json(configured)),
+      route('delete', '/settings/slack', () => HttpResponse.json({ deleted: true })),
+    );
+    const { user } = renderSlack();
+    await screen.findByText('Acme');
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(callsTo('DELETE', '/settings/slack')).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText('Slack bot removed')).toBeInTheDocument();
+    expect(callsTo('DELETE', '/settings/slack')).toHaveLength(1);
+    expect(screen.getByText(/^Not configured\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a load error', async () => {
+    server.use(route('get', '/settings/slack', () => HttpResponse.json({ error: 'boom' }, { status: 500 })));
+    renderSlack();
+    expect(await screen.findByText('Failed to load the Slack settings')).toBeInTheDocument();
+  });
+});

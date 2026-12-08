@@ -4,9 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"slices"
 	"sync"
 	"time"
 
+	"faynoSync/server/model"
+
+	"github.com/go-redis/redis/v8"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
 	"go.mongodb.org/mongo-driver/bson"
@@ -24,9 +29,28 @@ var defaultPolicy = addressPolicy{allowPrivate: func() bool { return viper.GetBo
 
 var defaultClient = defaultPolicy.newClient()
 
+// VersionFetcher reads a version as it is stored now; the app repository is one.
+type VersionFetcher interface {
+	FetchAppByID(id primitive.ObjectID, ctx context.Context) ([]*model.SpecificAppWithoutIDs, error)
+}
+
 type service struct {
-	db   *mongo.Database
-	wake chan struct{}
+	db *mongo.Database
+	// rdb holds which message shows each version. Without it no message is ever edited:
+	// every event posts a new one.
+	rdb *redis.Client
+	// versions renders a card from the version as stored when it is delivered, so a late retry
+	// of an older event cannot put back what a newer one showed. Without it, the event's snapshot.
+	versions VersionFetcher
+	client   *http.Client
+	wake     chan struct{}
+}
+
+func (s *service) httpClient() *http.Client {
+	if s.client != nil {
+		return s.client
+	}
+	return defaultClient
 }
 
 var (
@@ -42,8 +66,8 @@ func currentService() *service {
 
 // Start makes Emit queue events and runs the dispatcher until ctx is done. Every
 // replica runs one; deliveries are claimed atomically, so each is sent by one of them.
-func Start(ctx context.Context, db *mongo.Database) {
-	s := &service{db: db, wake: make(chan struct{}, 1)}
+func Start(ctx context.Context, db *mongo.Database, rdb *redis.Client, versions VersionFetcher) {
+	s := &service{db: db, rdb: rdb, versions: versions, wake: make(chan struct{}, 1)}
 	currentMu.Lock()
 	current = s
 	currentMu.Unlock()
@@ -63,12 +87,23 @@ type DataFunc func(ctx context.Context) (any, error)
 // at once: lookups, the payload and the inserts run in the background, and data is
 // only called when at least one webhook wants the event.
 func Emit(appID primitive.ObjectID, event, actor string, data DataFunc) {
+	EmitVersion(appID, primitive.NilObjectID, event, actor, data)
+}
+
+func EmitByAppName(owner, appName, event, actor string, data DataFunc) {
+	EmitVersionByAppName(owner, appName, primitive.NilObjectID, event, actor, data)
+}
+
+// EmitVersion queues a version event. Besides its subscribers, the Discord and Slack bot
+// webhooks that already show a card for the version but did not subscribe to this event get
+// version.updated, so their card does not go stale.
+func EmitVersion(appID, versionID primitive.ObjectID, event, actor string, data DataFunc) {
 	s := currentService()
 	if s == nil {
 		return
 	}
-	go s.emit(event, actor, data, func(ctx context.Context) ([]*Webhook, *appMeta, error) {
-		hooks, err := subscribedWebhooks(ctx, s.db, appID, event)
+	go s.emit(event, actor, versionID, data, func(ctx context.Context) ([]*Webhook, *appMeta, error) {
+		hooks, err := eventWebhooks(ctx, s.db, appID, event)
 		if err != nil || len(hooks) == 0 {
 			return nil, nil, err
 		}
@@ -80,22 +115,42 @@ func Emit(appID primitive.ObjectID, event, actor string, data DataFunc) {
 	})
 }
 
-func EmitByAppName(owner, appName, event, actor string, data DataFunc) {
+func EmitVersionByAppName(owner, appName string, versionID primitive.ObjectID, event, actor string, data DataFunc) {
 	s := currentService()
 	if s == nil {
 		return
 	}
-	go s.emit(event, actor, data, func(ctx context.Context) ([]*Webhook, *appMeta, error) {
+	go s.emit(event, actor, versionID, data, func(ctx context.Context) ([]*Webhook, *appMeta, error) {
 		app, err := findApp(ctx, s.db, bson.M{"owner": owner, "app_name": appName})
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to load app %s/%s: %w", owner, appName, err)
 		}
-		hooks, err := subscribedWebhooks(ctx, s.db, app.ID, event)
+		hooks, err := eventWebhooks(ctx, s.db, app.ID, event)
 		return hooks, app, err
 	})
 }
 
-func (s *service) emit(event, actor string, data DataFunc, resolve func(ctx context.Context) ([]*Webhook, *appMeta, error)) {
+// deliveryEvent is the event a webhook gets for event: the event itself when it subscribed,
+// version.updated when it only has a card to keep current, nothing otherwise.
+func (s *service) deliveryEvent(ctx context.Context, hook *Webhook, event string, versionID primitive.ObjectID) string {
+	if slices.Contains(hook.Events, event) {
+		return event
+	}
+	if !keepsVersionCard(hook.Format) || versionID.IsZero() || s.rdb == nil {
+		return ""
+	}
+	exists, err := hasMessageOrPost(ctx, s.rdb, buildMessageStateKey(hook.ID, versionID))
+	if err != nil {
+		logrus.Debugf("Webhook %s: failed to check for a card of version %s: %v", hook.ID.Hex(), versionID.Hex(), err)
+		return ""
+	}
+	if !exists {
+		return ""
+	}
+	return EventVersionUpdated
+}
+
+func (s *service) emit(event, actor string, versionID primitive.ObjectID, data DataFunc, resolve func(ctx context.Context) ([]*Webhook, *appMeta, error)) {
 	ctx, cancel := context.WithTimeout(context.Background(), emitTimeout)
 	defer cancel()
 
@@ -104,7 +159,13 @@ func (s *service) emit(event, actor string, data DataFunc, resolve func(ctx cont
 		logrus.Debugf("Webhook event %s not queued: %v", event, err)
 		return
 	}
-	if len(hooks) == 0 {
+	events := make(map[primitive.ObjectID]string, len(hooks))
+	for _, hook := range hooks {
+		if hookEvent := s.deliveryEvent(ctx, hook, event, versionID); hookEvent != "" {
+			events[hook.ID] = hookEvent
+		}
+	}
+	if len(events) == 0 {
 		return
 	}
 
@@ -115,9 +176,13 @@ func (s *service) emit(event, actor string, data DataFunc, resolve func(ctx cont
 	}
 
 	now := time.Now().UTC()
-	docs := make([]interface{}, 0, len(hooks))
+	docs := make([]interface{}, 0, len(events))
 	for _, hook := range hooks {
-		delivery, err := newDelivery(hook, app, event, actor, payloadData, now)
+		hookEvent, ok := events[hook.ID]
+		if !ok {
+			continue
+		}
+		delivery, err := newDelivery(hook, app, hookEvent, actor, payloadData, now)
 		if err != nil {
 			logrus.Debugf("Webhook event %s for webhook %s not queued: %v", event, hook.ID.Hex(), err)
 			continue
@@ -176,7 +241,7 @@ func SendTest(ctx context.Context, db *mongo.Database, hook *Webhook, appName, a
 	}
 	delivery.Attempts = 1
 
-	result := attempt(ctx, defaultClient, hook, delivery)
+	result := (&service{db: db}).attempt(ctx, hook, delivery)
 	finished := time.Now().UTC()
 	expire := finished.Add(deliveryRetention)
 	delivery.Status = StatusFailed

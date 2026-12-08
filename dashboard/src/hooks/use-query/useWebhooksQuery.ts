@@ -7,9 +7,14 @@ export const WEBHOOK_FORMATS = [
   { id: 'slack', label: 'Slack', placeholder: 'https://hooks.slack.com/services/...' },
 ] as const;
 
-export type WebhookFormat = (typeof WEBHOOK_FORMATS)[number]['id'];
+// slack_bot is the Slack choice in bot mode: it posts with the token from Settings.
+export type WebhookFormat = (typeof WEBHOOK_FORMATS)[number]['id'] | 'slack_bot';
+
+export const webhookFormatLabel = (format: string) =>
+  format === 'slack_bot' ? 'Slack bot' : (WEBHOOK_FORMATS.find((f) => f.id === format)?.label ?? format);
 
 export const WEBHOOK_EVENTS = [
+  { id: 'version.uploaded', label: 'Version uploaded', description: 'A version was uploaded or got new artifacts' },
   { id: 'version.published', label: 'Version published', description: 'Uploaded as published, or published later' },
   { id: 'version.unpublished', label: 'Version unpublished', description: 'A published version was unpublished' },
   { id: 'version.deleted', label: 'Version deleted', description: 'A version was deleted' },
@@ -20,6 +25,10 @@ export const WEBHOOK_EVENTS = [
 ] as const;
 
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number]['id'];
+
+// A Slack incoming webhook cannot edit its messages, so a message per upload would be noise.
+export const eventsFor = (format: WebhookFormat) =>
+  WEBHOOK_EVENTS.filter((event) => format !== 'slack' || event.id !== 'version.uploaded');
 
 export type WebhookDeliveryStatus = 'pending' | 'delivering' | 'succeeded' | 'failed';
 
@@ -34,6 +43,7 @@ export interface Webhook {
   app_id: string;
   name: string;
   url: string;
+  channel?: string;
   format: WebhookFormat;
   events: string[];
   enabled: boolean;
@@ -74,7 +84,8 @@ export interface WebhookDeliveriesPage {
 
 export interface WebhookInput {
   name: string;
-  url: string;
+  url?: string;
+  channel?: string;
   format: WebhookFormat;
   events: string[];
   enabled: boolean;

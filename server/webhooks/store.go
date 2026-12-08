@@ -7,8 +7,11 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
@@ -37,17 +40,21 @@ func ValidateName(name string) (string, error) {
 
 func ValidateFormat(format string) error {
 	switch format {
-	case FormatGeneric, FormatDiscord, FormatSlack:
+	case FormatGeneric, FormatDiscord, FormatSlack, FormatSlackBot:
 		return nil
 	}
-	return fmt.Errorf("%w: format must be one of %s, %s, %s", ErrInvalidWebhook, FormatGeneric, FormatDiscord, FormatSlack)
+	return fmt.Errorf("%w: format must be one of %s, %s, %s, %s", ErrInvalidWebhook, FormatGeneric, FormatDiscord, FormatSlack, FormatSlackBot)
 }
 
-func NormalizeEvents(events []string) ([]string, error) {
+func NormalizeEvents(format string, events []string) ([]string, error) {
 	requested := make(map[string]bool, len(events))
 	for _, event := range events {
 		if !IsSubscribableEvent(event) {
 			return nil, fmt.Errorf("%w: unknown event %q", ErrInvalidWebhook, event)
+		}
+		// An incoming webhook cannot edit what it posted, so every upload would be a new message.
+		if event == EventVersionUploaded && format == FormatSlack {
+			return nil, fmt.Errorf("%w: %s needs the Slack bot mode, an incoming webhook cannot edit its messages", ErrInvalidWebhook, event)
 		}
 		requested[event] = true
 	}
@@ -66,6 +73,23 @@ func NormalizeEvents(events []string) ([]string, error) {
 func ValidateURL(raw string) error {
 	return defaultPolicy.validateURL(raw)
 }
+
+const maxSlackChannelLength = 80
+
+// ValidateSlackChannel accepts a channel ID (C…, G…) or a #name, as chat.postMessage takes them.
+func ValidateSlackChannel(channel string) (string, error) {
+	channel = strings.TrimSpace(channel)
+	invalid := fmt.Errorf("%w: channel must be a Slack channel ID (C… or G…) or #name, up to %d characters, without spaces", ErrInvalidWebhook, maxSlackChannelLength)
+	if channel == "" || utf8.RuneCountInString(channel) > maxSlackChannelLength || strings.IndexFunc(channel, unicode.IsSpace) >= 0 {
+		return "", invalid
+	}
+	if !slackChannelID.MatchString(channel) && !(strings.HasPrefix(channel, "#") && len(channel) > 1) {
+		return "", invalid
+	}
+	return channel, nil
+}
+
+var slackChannelID = regexp.MustCompile(`^[CG][A-Z0-9]{2,}$`)
 
 // MaskURL hides the part of a Discord or Slack URL that works as its password.
 // A generic URL is shown as is: its secret is the signing key, kept apart.
@@ -89,6 +113,7 @@ type WebhookView struct {
 	AppID        string        `json:"app_id"`
 	Name         string        `json:"name"`
 	URL          string        `json:"url"`
+	Channel      string        `json:"channel,omitempty"`
 	Format       string        `json:"format"`
 	Events       []string      `json:"events"`
 	Enabled      bool          `json:"enabled"`
@@ -105,6 +130,7 @@ func (w *Webhook) View() WebhookView {
 		AppID:        w.AppID.Hex(),
 		Name:         w.Name,
 		URL:          MaskURL(w.Format, w.URL),
+		Channel:      w.Channel,
 		Format:       w.Format,
 		Events:       w.Events,
 		Enabled:      w.Enabled,
@@ -153,6 +179,46 @@ func (d *Delivery) View() DeliveryView {
 	return view
 }
 
+func webhookAAD(id primitive.ObjectID, field string) string {
+	return "webhooks/" + id.Hex() + "/" + field
+}
+
+func (w *Webhook) seal() error {
+	var err error
+	if w.SealedURL, err = sealSecret(w.URL, webhookAAD(w.ID, "url")); err != nil {
+		return err
+	}
+	w.SealedSecret, err = sealSecret(w.Secret, webhookAAD(w.ID, "secret"))
+	return err
+}
+
+func (w *Webhook) open() {
+	var err error
+	if w.URL, err = openSecret(w.SealedURL, webhookAAD(w.ID, "url")); err != nil {
+		w.openErr = openError("webhook URL", "edit the webhook and enter the URL again", err)
+		return
+	}
+	if w.Secret, err = openSecret(w.SealedSecret, webhookAAD(w.ID, "secret")); err != nil {
+		w.openErr = openError("webhook signing secret", "rotate the secret", err)
+	}
+}
+
+// openError tells the owner what to do: a missing key is the operator's to set, a value the
+// key does not open has to be saved again.
+func openError(field, fix string, err error) error {
+	if IsSecretsConfigError(err) {
+		return fmt.Errorf("%s: %w", field, err)
+	}
+	return fmt.Errorf("%s: %w; %s", field, err, fix)
+}
+
+func openAll(webhooks []*Webhook) []*Webhook {
+	for _, webhook := range webhooks {
+		webhook.open()
+	}
+	return webhooks
+}
+
 func ListWebhooks(ctx context.Context, db *mongo.Database, appID primitive.ObjectID, owner string) ([]*Webhook, error) {
 	cursor, err := db.Collection(webhooksCollection).Find(ctx,
 		bson.M{"app_id": appID, "owner": owner},
@@ -165,7 +231,7 @@ func ListWebhooks(ctx context.Context, db *mongo.Database, appID primitive.Objec
 	if err := cursor.All(ctx, &webhooks); err != nil {
 		return nil, err
 	}
-	return webhooks, nil
+	return openAll(webhooks), nil
 }
 
 func CountWebhooks(ctx context.Context, db *mongo.Database, appID primitive.ObjectID) (int64, error) {
@@ -173,6 +239,9 @@ func CountWebhooks(ctx context.Context, db *mongo.Database, appID primitive.Obje
 }
 
 func InsertWebhook(ctx context.Context, db *mongo.Database, webhook *Webhook) error {
+	if err := webhook.seal(); err != nil {
+		return err
+	}
 	_, err := db.Collection(webhooksCollection).InsertOne(ctx, webhook)
 	return err
 }
@@ -186,10 +255,21 @@ func GetWebhook(ctx context.Context, db *mongo.Database, id primitive.ObjectID) 
 	if err != nil {
 		return nil, err
 	}
+	webhook.open()
 	return &webhook, nil
 }
 
+// UpdateWebhook takes url and secret in plain text and stores them sealed.
 func UpdateWebhook(ctx context.Context, db *mongo.Database, id primitive.ObjectID, set bson.M) (*Webhook, error) {
+	for _, field := range []string{"url", "secret"} {
+		if value, ok := set[field].(string); ok {
+			sealed, err := sealSecret(value, webhookAAD(id, field))
+			if err != nil {
+				return nil, err
+			}
+			set[field] = sealed
+		}
+	}
 	set["updated_at"] = time.Now().UTC()
 	var webhook Webhook
 	err := db.Collection(webhooksCollection).FindOneAndUpdate(ctx,
@@ -203,6 +283,7 @@ func UpdateWebhook(ctx context.Context, db *mongo.Database, id primitive.ObjectI
 	if err != nil {
 		return nil, err
 	}
+	webhook.open()
 	return &webhook, nil
 }
 
@@ -256,12 +337,18 @@ func IsDeliveryStatus(status string) bool {
 	return false
 }
 
-func subscribedWebhooks(ctx context.Context, db *mongo.Database, appID primitive.ObjectID, event string) ([]*Webhook, error) {
-	cursor, err := db.Collection(webhooksCollection).Find(ctx, bson.M{
-		"app_id":  appID,
-		"enabled": true,
-		"events":  event,
-	})
+// eventWebhooks returns the enabled webhooks subscribed to event. For a version event it
+// also returns the Discord and Slack bot webhooks subscribed to another version event: they
+// may already show a card for the version, and the change must reach it.
+func eventWebhooks(ctx context.Context, db *mongo.Database, appID primitive.ObjectID, event string) ([]*Webhook, error) {
+	filter := bson.M{"app_id": appID, "enabled": true, "events": event}
+	if isVersionEvent(event) {
+		filter = bson.M{"app_id": appID, "enabled": true, "$or": []bson.M{
+			{"events": event},
+			{"format": bson.M{"$in": []string{FormatDiscord, FormatSlackBot}}, "events": bson.M{"$in": versionEvents}},
+		}}
+	}
+	cursor, err := db.Collection(webhooksCollection).Find(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
@@ -269,7 +356,7 @@ func subscribedWebhooks(ctx context.Context, db *mongo.Database, appID primitive
 	if err := cursor.All(ctx, &webhooks); err != nil {
 		return nil, err
 	}
-	return webhooks, nil
+	return openAll(webhooks), nil
 }
 
 type appMeta struct {

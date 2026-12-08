@@ -1,11 +1,11 @@
 import React from 'react';
 import { apiErrorMessage } from '@/config/axios';
 import {
-  WEBHOOK_FORMATS,
   Webhook,
   WebhookInput,
   WebhookUpdate,
   useWebhooksQuery,
+  webhookFormatLabel,
 } from '@/hooks/use-query/useWebhooksQuery';
 import { useToast } from '@/hooks/useToast';
 import { WebhookModal } from '@/components/modals/WebhookModal';
@@ -28,8 +28,6 @@ interface WebhooksSectionProps {
   appId: string;
   formatDate: (dateString: string) => string;
 }
-
-const formatLabel = (format: string) => WEBHOOK_FORMATS.find((f) => f.id === format)?.label ?? format;
 
 const ICON_BUTTON = `${ACTION_BUTTON} text-purple-300 hover:bg-purple-400/20 disabled:cursor-not-allowed disabled:opacity-50`;
 
@@ -153,16 +151,22 @@ export const WebhooksSection: React.FC<WebhooksSectionProps> = ({ appId, formatD
                   <div className="flex items-center gap-2">
                     <p className={ROW_TITLE}>{webhook.name}</p>
                     <span className={`${STATUS_BADGE} border-white/25 py-0.5 text-xs text-white/80`}>
-                      {formatLabel(webhook.format)}
+                      {webhookFormatLabel(webhook.format)}
                     </span>
                     {!webhook.enabled && (
                       <span className={`${STATUS_BADGE} border-amber-500/45 py-0.5 text-xs text-amber-300`}>Disabled</span>
                     )}
                   </div>
                   <div className={ROW_META}>
-                    <span className="truncate" title={webhook.url}>
-                      {webhook.url}
-                    </span>
+                    {webhook.format === 'slack_bot' ? (
+                      <span className="truncate" title={webhook.channel}>
+                        {webhook.channel}
+                      </span>
+                    ) : (
+                      <span className="truncate" title={webhook.url}>
+                        {webhook.url}
+                      </span>
+                    )}
                   </div>
                   <div className={ROW_META}>
                     <span>

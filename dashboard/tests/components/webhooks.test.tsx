@@ -36,6 +36,31 @@ const discordHook = {
   updated_at: now,
 };
 
+const slackBotHook = {
+  id: 'wh-3',
+  app_id: 'app-1',
+  name: 'slack releases',
+  url: '',
+  channel: '#releases',
+  format: 'slack_bot',
+  events: ['version.uploaded', 'version.published'],
+  enabled: true,
+  created_by: 'admin',
+  created_at: now,
+  updated_at: now,
+};
+
+const slackConfigured = {
+  configured: true,
+  team_id: 'T1',
+  team_name: 'Acme',
+  bot_user_id: 'U1',
+  bot_user_name: 'faynosync',
+  default_channel: '#general',
+  updated_at: now,
+  updated_by: 'admin',
+};
+
 const delivery = (id: string, overrides: Record<string, unknown> = {}) => ({
   id,
   webhook_id: 'wh-1',
@@ -183,6 +208,118 @@ describe('add webhook', () => {
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('destination address is not allowed');
     expect(screen.getByRole('dialog', { name: 'Add webhook' })).toBeInTheDocument();
+  });
+});
+
+describe('slack bot webhooks', () => {
+  const openSlackBot = async () => {
+    const { user } = renderApp();
+    await user.click(await screen.findByRole('button', { name: 'Add webhook' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add webhook' });
+    await user.click(within(dialog).getByRole('button', { name: 'Slack' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Bot (token from Settings)' }));
+    return { user, dialog };
+  };
+
+  it('lists a slack bot webhook with its channel', async () => {
+    withWebhooks(slackBotHook);
+    renderApp();
+    await screen.findByText('slack releases');
+    const row = rowOf('slack releases');
+    expect(within(row).getByText('Slack bot')).toBeInTheDocument();
+    expect(within(row).getByText('#releases')).toBeInTheDocument();
+  });
+
+  it('offers version.uploaded only to formats that edit their message', async () => {
+    server.use(route('post', '/webhooks', () => HttpResponse.json({ webhook: discordHook }, { status: 201 })));
+    const { user } = renderApp();
+    await user.click(await screen.findByRole('button', { name: 'Add webhook' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add webhook' });
+    await user.click(within(dialog).getByRole('checkbox', { name: /^Version uploaded/ }));
+
+    await user.click(within(dialog).getByRole('button', { name: 'Slack' }));
+    expect(within(dialog).getByRole('button', { name: 'Incoming webhook' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dialog).queryByRole('checkbox', { name: /^Version uploaded/ })).toBeNull();
+    await user.type(within(dialog).getByLabelText('Name'), 'slack');
+    await user.type(within(dialog).getByLabelText('URL'), 'https://hooks.slack.com/services/T/B/x');
+    await user.click(within(dialog).getByRole('button', { name: 'Add webhook' }));
+
+    await screen.findByText('Webhook added');
+    expect(lastCall('POST', '/webhooks').json).toMatchObject({ format: 'slack', events: ['version.published'] });
+    expect(callsTo('GET', '/settings/slack')).toHaveLength(0);
+  });
+
+  it('creates a slack bot webhook in the default channel', async () => {
+    server.use(
+      route('get', '/settings/slack', () => HttpResponse.json(slackConfigured)),
+      route('post', '/webhooks', () => HttpResponse.json({ webhook: slackBotHook }, { status: 201 })),
+    );
+    const { user, dialog } = await openSlackBot();
+    expect(within(dialog).queryByLabelText('URL')).toBeNull();
+    await waitFor(() => expect(within(dialog).getByLabelText('Channel')).toHaveValue('#general'));
+    expect(within(dialog).queryByRole('note')).toBeNull();
+
+    await user.type(within(dialog).getByLabelText('Name'), 'slack releases');
+    await user.clear(within(dialog).getByLabelText('Channel'));
+    await user.type(within(dialog).getByLabelText('Channel'), '#releases');
+    await user.click(within(dialog).getByRole('checkbox', { name: /^Version uploaded/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add webhook' }));
+
+    expect(await screen.findByText('Webhook added')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Signing secret' })).toBeNull();
+    expect(lastCall('POST', '/webhooks').json).toEqual({
+      app_id: 'app-1',
+      name: 'slack releases',
+      format: 'slack_bot',
+      channel: '#releases',
+      events: ['version.uploaded', 'version.published'],
+      enabled: true,
+    });
+  });
+
+  it('points to Settings while the Slack bot is not configured', async () => {
+    const { user, dialog } = await openSlackBot();
+    const note = await within(dialog).findByRole('note');
+    expect(note).toHaveTextContent('The Slack bot is not configured.');
+    expect(within(note).getByRole('link', { name: 'Settings → Slack' })).toHaveAttribute('href', '/settings/slack');
+
+    await user.type(within(dialog).getByLabelText('Name'), 'slack');
+    await user.click(within(dialog).getByRole('button', { name: 'Add webhook' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Channel is required');
+    expect(callsTo('POST', '/webhooks')).toHaveLength(0);
+  });
+
+  it('tells a team user the bot is the administrator\'s', async () => {
+    server.use(route('get', '/settings/slack', () => HttpResponse.json({ error: 'forbidden' }, { status: 403 })));
+    const { dialog } = await openSlackBot();
+    expect(await within(dialog).findByText('Posts with the Slack bot your administrator set up in Settings.')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('note')).toBeNull();
+    expect(within(dialog).getByLabelText('Channel')).toHaveValue('');
+  });
+
+  it('edits the channel of a slack bot webhook', async () => {
+    withWebhooks(slackBotHook);
+    server.use(
+      route('get', '/settings/slack', () => HttpResponse.json(slackConfigured)),
+      route('patch', '/webhooks/wh-3', () => HttpResponse.json({ webhook: slackBotHook })),
+    );
+    const { user } = renderApp();
+    await screen.findByText('slack releases');
+    await user.click(within(rowOf('slack releases')).getByRole('button', { name: 'Edit webhook' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Edit webhook' });
+    expect(within(dialog).getByRole('button', { name: 'Bot (token from Settings)' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(dialog).getByRole('button', { name: 'Incoming webhook' })).toBeDisabled();
+    expect(within(dialog).queryByLabelText('URL')).toBeNull();
+    expect(within(dialog).getByLabelText('Channel')).toHaveValue('#releases');
+    expect(within(dialog).getByRole('checkbox', { name: /^Version uploaded/ })).toBeChecked();
+
+    await user.clear(within(dialog).getByLabelText('Channel'));
+    await user.type(within(dialog).getByLabelText('Channel'), 'C0123ABC');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Webhook saved')).toBeInTheDocument();
+    expect(lastCall('PATCH', '/webhooks/wh-3').json).toEqual({ channel: 'C0123ABC' });
   });
 });
 

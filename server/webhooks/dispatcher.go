@@ -3,6 +3,7 @@ package webhooks
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/bson"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -123,9 +125,149 @@ func (s *service) process(ctx context.Context, delivery *Delivery) {
 	if !hook.Enabled {
 		result = attemptResult{log: Attempt{At: time.Now().UTC(), Error: "webhook is disabled"}}
 	} else {
-		result = attempt(ctx, defaultClient, hook, delivery)
+		result = s.attempt(ctx, hook, delivery)
 	}
 	s.record(ctx, hook, delivery, result)
+}
+
+func (s *service) attempt(ctx context.Context, hook *Webhook, delivery *Delivery) attemptResult {
+	if hook.openErr != nil {
+		// A missing key is fixed on the server and the delivery can wait for it.
+		return attemptResult{
+			log:       Attempt{At: time.Now().UTC(), Error: truncate(hook.openErr.Error(), maxLoggedError)},
+			retryable: IsSecretsConfigError(hook.openErr),
+		}
+	}
+	if keepsVersionCard(hook.Format) {
+		return s.attemptMessage(ctx, hook, delivery)
+	}
+	return attempt(ctx, s.httpClient(), hook, delivery)
+}
+
+// attemptMessage sends through a messenger: version events keep one card per version, the
+// rest post a new message.
+func (s *service) attemptMessage(ctx context.Context, hook *Webhook, delivery *Delivery) attemptResult {
+	started := time.Now().UTC()
+	ctx, cancel := context.WithTimeout(ctx, messageTimeout)
+	defer cancel()
+
+	status := 0
+	m, err := s.messengerFor(ctx, hook)
+	if err == nil {
+		err = s.deliverMessage(ctx, m, hook, delivery)
+		status = m.statusCode()
+	}
+	return messageResult(started, status, err)
+}
+
+func messageResult(started time.Time, status int, err error) attemptResult {
+	result := attemptResult{log: Attempt{At: started, StatusCode: status, DurationMs: time.Since(started).Milliseconds()}}
+	if err == nil {
+		result.success = true
+		return result
+	}
+	result.log.Error = truncate(err.Error(), maxLoggedError)
+	var failed *sendError
+	if !errors.As(err, &failed) {
+		// Redis, the version loader or the lock wait: worth another attempt.
+		result.retryable = true
+		return result
+	}
+	result.retryable = failed.retryable
+	result.retryAfter = failed.retryAfter
+	result.log.ResponseSnippet = failed.snippet
+	if failed.status != 0 {
+		result.log.StatusCode = failed.status
+	}
+	return result
+}
+
+func (s *service) messengerFor(ctx context.Context, hook *Webhook) (messenger, error) {
+	switch hook.Format {
+	case FormatDiscord:
+		return &discordMessenger{client: s.httpClient(), url: hook.URL}, nil
+	case FormatSlackBot:
+		settings, err := GetSlackSettings(ctx, s.db, hook.Owner)
+		if errors.Is(err, ErrSlackNotConfigured) {
+			return nil, permanentError(err)
+		}
+		if err != nil {
+			return nil, retryableError(fmt.Errorf("failed to load Slack settings: %w", err))
+		}
+		token, err := settings.Token()
+		if IsSecretsConfigError(err) {
+			return nil, retryableError(err)
+		}
+		if err != nil {
+			return nil, permanentError(err)
+		}
+		return &slackBotMessenger{api: newSlackClient(token), channel: hook.Channel}, nil
+	}
+	return nil, permanentError(fmt.Errorf("unknown webhook format %q", hook.Format))
+}
+
+func (s *service) deliverMessage(ctx context.Context, m messenger, hook *Webhook, delivery *Delivery) error {
+	var envelope storedEnvelope
+	if err := json.Unmarshal([]byte(delivery.Payload), &envelope); err != nil {
+		return permanentError(fmt.Errorf("failed to decode stored payload: %w", err))
+	}
+	if !isVersionEvent(envelope.Event) {
+		msg, err := summarize(envelope)
+		if err != nil {
+			return permanentError(err)
+		}
+		_, err = m.post(ctx, msg)
+		return err
+	}
+
+	var data VersionData
+	if err := json.Unmarshal(envelope.Data, &data); err != nil {
+		return permanentError(fmt.Errorf("failed to decode %s data: %w", envelope.Event, err))
+	}
+	versionID, err := primitive.ObjectIDFromHex(data.Version.ID)
+	if err != nil {
+		return permanentError(fmt.Errorf("invalid version id %q in %s data", data.Version.ID, envelope.Event))
+	}
+
+	deleted := envelope.Event == EventVersionDeleted
+	render := func(ctx context.Context) (message, error) {
+		version := data.Version
+		if !deleted && s.versions != nil {
+			stored, err := s.versions.FetchAppByID(versionID, ctx)
+			if err != nil {
+				return message{}, retryableError(fmt.Errorf("failed to load version %s: %w", versionID.Hex(), err))
+			}
+			if len(stored) == 0 {
+				deleted = true
+			} else {
+				version = VersionPayloadFrom(stored[0])
+			}
+		}
+		return versionCard(envelope, version, deleted), nil
+	}
+
+	if s.rdb == nil {
+		if envelope.Event == EventVersionUpdated {
+			return nil
+		}
+		card, err := render(ctx)
+		if err != nil {
+			return err
+		}
+		_, err = m.post(ctx, card)
+		return err
+	}
+
+	stateKey := buildMessageStateKey(hook.ID, versionID)
+	if envelope.Event == EventVersionUpdated {
+		err = updateMessageIfExists(ctx, s.rdb, m, stateKey, render)
+	} else {
+		err = upsertMessage(ctx, s.rdb, m, stateKey, render, getMessageTTL())
+	}
+	if err != nil || !deleted {
+		return err
+	}
+	return dropMessageState(ctx, s.rdb, stateKey)
 }
 
 type attemptResult struct {

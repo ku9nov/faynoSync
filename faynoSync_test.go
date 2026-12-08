@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -175,6 +176,9 @@ func setup() {
 		logrus.Infoln(".env file not found, using system variables")
 	}
 	viper.AutomaticEnv()
+	if viper.GetString(webhooks.EnvSecretsKey) == "" {
+		viper.Set(webhooks.EnvSecretsKey, "test-secrets-encryption-key-0123456789")
+	}
 	// Create a single database connection
 	s3Bucket = viper.GetString("S3_BUCKET_NAME")
 	s3Endpoint = viper.GetString("S3_ENDPOINT")
@@ -191,15 +195,15 @@ func setup() {
 	}
 	appDB = mongod.NewAppRepository(&configDB, client)
 	mongoDatabase = client.Database(configDB.Database)
-	var webhooksCtx context.Context
-	webhooksCtx, stopWebhooks = context.WithCancel(context.Background())
-	webhooks.Start(webhooksCtx, mongoDatabase)
 	redisConfig := redisdb.RedisConfig{
 		Addr:     viper.GetString("REDIS_HOST") + ":" + viper.GetString("REDIS_PORT"),
 		Password: viper.GetString("REDIS_PASSWORD"),
 		DB:       viper.GetInt("REDIS_DB"),
 	}
 	redisClient = redisdb.ConnectToRedis(redisConfig)
+	var webhooksCtx context.Context
+	webhooksCtx, stopWebhooks = context.WithCancel(context.Background())
+	webhooks.Start(webhooksCtx, mongoDatabase, redisClient, appDB)
 	os.Setenv("API_KEY", viper.GetString("API_KEY"))
 	apiKey = viper.GetString("API_KEY")
 	copyFile("LICENSE", "testapp.dmg")
@@ -11716,7 +11720,9 @@ func TestReportGroupsCleanup(t *testing.T) {
 const webhookWait = 15 * time.Second
 
 type webhookRequest struct {
+	method string
 	path   string
+	query  url.Values
 	header http.Header
 	body   []byte
 }
@@ -11731,7 +11737,7 @@ func newWebhookReceiver(t *testing.T, status int) *webhookReceiver {
 	r := &webhookReceiver{requests: make(chan webhookRequest, 32)}
 	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		body, _ := io.ReadAll(req.Body)
-		r.requests <- webhookRequest{path: req.URL.Path, header: req.Header.Clone(), body: body}
+		r.requests <- webhookRequest{method: req.Method, path: req.URL.Path, query: req.URL.Query(), header: req.Header.Clone(), body: body}
 		w.WriteHeader(status)
 	}))
 	t.Cleanup(r.Close)
@@ -11788,6 +11794,10 @@ func webhookRouter() *gin.Engine {
 	authorized.GET("/webhooks/:id/deliveries", access, h.ListWebhookDeliveries)
 	authorized.POST("/apps/update", access, h.UpdateSpecificApp)
 	authorized.DELETE("/app/delete", utils.CheckPermission(utils.PermissionDelete, utils.ResourceApps, mongoDatabase), h.DeleteApp)
+	adminOnly := utils.AdminOnlyMiddleware(mongoDatabase)
+	authorized.GET("/settings/slack", adminOnly, h.GetSlackSettings)
+	authorized.PUT("/settings/slack", adminOnly, h.PutSlackSettings)
+	authorized.DELETE("/settings/slack", adminOnly, h.DeleteSlackSettings)
 	return router
 }
 
@@ -12045,7 +12055,7 @@ func TestWebhooksVersionLifecycle(t *testing.T) {
 		assert.NotNil(t, discordBody.AllowedMentions.Parse)
 		assert.Empty(t, discordBody.AllowedMentions.Parse, "mentions are never parsed")
 		require.Len(t, discordBody.Embeds, 1)
-		assert.Equal(t, appName+" 1.0.0 published (stable)", discordBody.Embeds[0].Title)
+		assert.Equal(t, appName+" 1.0.0 (stable)", discordBody.Embeds[0].Title, "Discord gets the version card")
 
 		waitForWebhookDelivery(t, hook.ID, func(d webhooks.Delivery) bool { return d.Status == webhooks.StatusSucceeded })
 		page := listWebhookDeliveries(t, authToken, hook.ID)
@@ -12275,6 +12285,78 @@ func TestWebhooksTeamUserAccess(t *testing.T) {
 	})
 }
 
+// To verify: store Webhook.URL/Secret or SlackSettings.BotToken with their bson tags; the
+// raw documents hold them in plain text.
+func TestWebhooksSecretsSealedAtRest(t *testing.T) {
+	allowWebhookPrivateNetworks(t, true)
+	receiver := newWebhookReceiver(t, http.StatusOK)
+	url := receiver.URL + "/hooks/sealed"
+
+	hook, secret := createWebhook(t, authToken, idTeamApp, "sealed", url, "generic", "report_group.created")
+	t.Cleanup(func() { serveWebhookAPI(t, authToken, "DELETE", "/webhooks/"+hook.ID, "") })
+	oid, err := primitive.ObjectIDFromHex(hook.ID)
+	require.NoError(t, err)
+	raw := func() bson.M {
+		var doc bson.M
+		require.NoError(t, mongoDatabase.Collection("webhooks").FindOne(context.TODO(), bson.M{"_id": oid}).Decode(&doc))
+		return doc
+	}
+	assertSealed := func(doc bson.M, field, plain string) {
+		value, _ := doc[field].(string)
+		assert.True(t, strings.HasPrefix(value, "v1:"), "%s is stored sealed: %q", field, value)
+		assert.NotContains(t, value, plain)
+	}
+
+	doc := raw()
+	assertSealed(doc, "url", "hooks/sealed")
+	assertSealed(doc, "secret", secret)
+	stored, err := webhooks.GetWebhook(context.TODO(), mongoDatabase, oid)
+	require.NoError(t, err)
+	assert.Equal(t, url, stored.URL)
+	assert.Equal(t, secret, stored.Secret)
+
+	w := serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+hook.ID, `{"url": "`+receiver.URL+`/hooks/moved"}`)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assertSealed(raw(), "url", "hooks/moved")
+	stored, err = webhooks.GetWebhook(context.TODO(), mongoDatabase, oid)
+	require.NoError(t, err)
+	assert.Equal(t, receiver.URL+"/hooks/moved", stored.URL)
+
+	w = serveWebhookAPI(t, authToken, "POST", "/webhooks/"+hook.ID+"/secret", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var rotated struct {
+		Secret string `json:"secret"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rotated))
+	assertSealed(raw(), "secret", rotated.Secret)
+
+	t.Run("without the key nothing secret is saved", func(t *testing.T) {
+		key := viper.GetString(webhooks.EnvSecretsKey)
+		viper.Set(webhooks.EnvSecretsKey, "")
+		t.Cleanup(func() { viper.Set(webhooks.EnvSecretsKey, key) })
+		before := raw()
+
+		requests := []struct{ method, path, body string }{
+			{"POST", "/webhooks", webhookCreateBody(t, idTeamApp, "n", receiver.URL+"/h", "generic", "report_group.created")},
+			{"PATCH", "/webhooks/" + hook.ID, `{"url": "` + receiver.URL + `/hooks/other"}`},
+			{"POST", "/webhooks/" + hook.ID + "/secret", ""},
+			{"PUT", "/settings/slack", `{"token": "xoxb-never-sent-to-slack"}`},
+		}
+		for _, r := range requests {
+			w := serveWebhookAPI(t, authToken, r.method, r.path, r.body)
+			assert.Equal(t, http.StatusServiceUnavailable, w.Code, "%s %s: %s", r.method, r.path, w.Body.String())
+			assert.Contains(t, w.Body.String(), "SECRETS_ENCRYPTION_KEY is not set")
+		}
+		after := raw()
+		assert.Equal(t, before["url"], after["url"])
+		assert.Equal(t, before["secret"], after["secret"])
+		assert.Len(t, listWebhooks(t, authToken, idTeamApp), 1, "the webhook stays listable")
+
+		w := serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+hook.ID, `{"name": "renamed"}`)
+		assert.Equal(t, http.StatusOK, w.Code, "a change without secrets needs no key: %s", w.Body.String())
+	})
+}
+
 func TestWebhooksPrivateNetworksBlockedByDefault(t *testing.T) {
 	allowWebhookPrivateNetworks(t, false)
 	appID := createReportEnabledApp(t, authToken, "webhookssrfapp")
@@ -12412,6 +12494,301 @@ func TestWebhooksRemovedWithApp(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, hooks)
 	assert.Empty(t, webhookDeliveries(t, hook.ID))
+}
+
+// newDiscordReceiver answers like Discord: a POST with wait=true returns the message id.
+func newDiscordReceiver(t *testing.T) *webhookReceiver {
+	t.Helper()
+	r := &webhookReceiver{requests: make(chan webhookRequest, 32)}
+	var posted atomic.Int64
+	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body, _ := io.ReadAll(req.Body)
+		r.requests <- webhookRequest{method: req.Method, path: req.URL.Path, query: req.URL.Query(), header: req.Header.Clone(), body: body}
+		if req.Method == http.MethodPost {
+			_, _ = fmt.Fprintf(w, `{"id":"%d"}`, 5000+posted.Add(1))
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(r.Close)
+	return r
+}
+
+type discordCard struct {
+	Title  string `json:"title"`
+	Color  int    `json:"color"`
+	Fields []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"fields"`
+	Footer struct {
+		Text string `json:"text"`
+	} `json:"footer"`
+}
+
+func discordCardOf(t *testing.T, req webhookRequest) discordCard {
+	t.Helper()
+	var body struct {
+		Embeds []discordCard `json:"embeds"`
+	}
+	require.NoError(t, json.Unmarshal(req.body, &body), string(req.body))
+	require.Len(t, body.Embeds, 1)
+	return body.Embeds[0]
+}
+
+func (c discordCard) field(name string) string {
+	for _, field := range c.Fields {
+		if field.Name == name {
+			return field.Value
+		}
+	}
+	return ""
+}
+
+func addArtifactToVersion(t *testing.T, versionID, appName, version, fileName string) {
+	t.Helper()
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile("file", filepath.Base(fileName))
+	require.NoError(t, err)
+	content, err := os.ReadFile(fileName)
+	require.NoError(t, err)
+	_, err = part.Write(content)
+	require.NoError(t, err)
+	dataPart, err := writer.CreateFormField("data")
+	require.NoError(t, err)
+	payload := fmt.Sprintf(`{"id": "%s", "app_name": "%s", "version": "%s", "channel": "stable", "publish": false, "critical": false, "platform": "universalPlatform", "arch": "universalArch"}`, versionID, appName, version)
+	_, err = dataPart.Write([]byte(payload))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	req, err := http.NewRequest("POST", "/apps/update", body)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+authToken)
+	w := httptest.NewRecorder()
+	webhookRouter().ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+// One Discord message per version: posted on the first upload, edited by the next upload, the
+// publish and the deletion, with the state in the real Redis.
+func TestWebhooksDiscordCardEditedInPlace(t *testing.T) {
+	allowWebhookPrivateNetworks(t, true)
+	const appName = "webhookcardapp"
+	appID := createReportEnabledApp(t, authToken, appName)
+	t.Cleanup(func() { purgeAppWebhooks(appID) })
+
+	discord := newDiscordReceiver(t)
+	generic := newWebhookReceiver(t, http.StatusOK)
+	card, _ := createWebhook(t, authToken, appID, "builds", discord.URL+"/api/webhooks/9/tok?thread_id=77", "discord", "version.uploaded", "version.published")
+	createWebhook(t, authToken, appID, "ci", generic.URL+"/hooks", "generic", "version.uploaded")
+
+	versionID := uploadVersionToChannelAsAdmin(t, appName, "1.0.0", "stable")
+
+	posted := discord.next(t)
+	assert.Equal(t, http.MethodPost, posted.method)
+	assert.Equal(t, "/api/webhooks/9/tok", posted.path)
+	assert.Equal(t, "true", posted.query.Get("wait"))
+	assert.Equal(t, "77", posted.query.Get("thread_id"))
+	first := discordCardOf(t, posted)
+	assert.Equal(t, appName+" 1.0.0 (stable)", first.Title)
+	assert.Equal(t, "no", first.field("Published"))
+	assert.Equal(t, 1, strings.Count(first.field("Artifacts"), "](http"), first.field("Artifacts"))
+	assert.Equal(t, "version.uploaded", generic.next(t).header.Get("X-FaynoSync-Event"))
+
+	// Saved once Discord has answered, so a moment after the request arrived.
+	var stateKey string
+	require.Eventually(t, func() bool {
+		keys, err := redisClient.Keys(context.TODO(), "webhook_message:*").Result()
+		if err != nil {
+			return false
+		}
+		var states []string
+		for _, key := range keys {
+			if !strings.HasSuffix(key, ":lock") {
+				states = append(states, key)
+			}
+		}
+		if len(states) != 1 {
+			return false
+		}
+		stateKey = states[0]
+		return true
+	}, webhookWait, 50*time.Millisecond)
+	state, err := redisClient.Get(context.TODO(), stateKey).Result()
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"message_id":"5001"}`, state)
+
+	addArtifactToVersion(t, versionID, appName, "1.0.0", "testapp.dmg")
+	edited := discord.next(t)
+	assert.Equal(t, http.MethodPatch, edited.method)
+	assert.Equal(t, "/api/webhooks/9/tok/messages/5001", edited.path)
+	assert.Equal(t, "77", edited.query.Get("thread_id"))
+	assert.Equal(t, 2, strings.Count(discordCardOf(t, edited).field("Artifacts"), "](http"), "the card grows with the version")
+	assert.Equal(t, "version.uploaded", generic.next(t).header.Get("X-FaynoSync-Event"), "generic webhooks get one delivery per upload")
+
+	setVersionPublished(t, versionID, appName, "1.0.0", true)
+	published := discord.next(t)
+	assert.Equal(t, http.MethodPatch, published.method)
+	publishedCard := discordCardOf(t, published)
+	assert.Equal(t, "yes", publishedCard.field("Published"))
+	assert.Equal(t, "version.published · by admin", publishedCard.Footer.Text)
+
+	// Not subscribed to version.deleted, but the card it shows must not keep live links.
+	w := serveDeleteVersion(t, authToken, versionID)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	gone := discord.next(t)
+	assert.Equal(t, http.MethodPatch, gone.method)
+	goneCard := discordCardOf(t, gone)
+	assert.Equal(t, appName+" 1.0.0 (stable) deleted", goneCard.Title)
+	assert.NotContains(t, string(gone.body), "](http")
+	require.Eventually(t, func() bool {
+		exists, err := redisClient.Exists(context.TODO(), stateKey).Result()
+		return err == nil && exists == 0
+	}, webhookWait, 100*time.Millisecond, "the card state goes with the version")
+
+	events := []string{}
+	for _, delivery := range webhookDeliveries(t, card.ID) {
+		events = append(events, delivery.Event)
+	}
+	assert.ElementsMatch(t, []string{"version.uploaded", "version.uploaded", "version.published", "version.updated"}, events)
+	discord.expectNone(t, 200*time.Millisecond)
+	generic.expectNone(t, 200*time.Millisecond)
+}
+
+// The token is never sent to Slack here: settings are stored directly, and the slack_bot
+// webhooks subscribe to an event the test never raises.
+func TestWebhooksSlackBotSettings(t *testing.T) {
+	const appName = "webhookslackapp"
+	appID := createReportEnabledApp(t, authToken, appName)
+	t.Cleanup(func() {
+		purgeAppWebhooks(appID)
+		_, _ = webhooks.DeleteSlackSettings(context.TODO(), mongoDatabase, "admin")
+	})
+	_, _ = webhooks.DeleteSlackSettings(context.TODO(), mongoDatabase, "admin")
+	slackBotBody := func(channel string, events ...string) string {
+		body, err := json.Marshal(map[string]any{"app_id": appID, "name": "bot", "format": "slack_bot", "channel": channel, "events": events})
+		require.NoError(t, err)
+		return string(body)
+	}
+
+	t.Run("not configured", func(t *testing.T) {
+		w := serveWebhookAPI(t, authToken, "GET", "/settings/slack", "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.JSONEq(t, `{"configured": false}`, w.Body.String())
+
+		w = serveWebhookAPI(t, authToken, "POST", "/webhooks", slackBotBody("#releases", "tuf.bump.failed"))
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.JSONEq(t, `{"error":"configure the Slack bot in Settings"}`, w.Body.String())
+
+		for body, status := range map[string]int{
+			`{"token": "xoxp-user-token"}`:         http.StatusBadRequest,
+			`{"token": "xoxb-a b"}`:                http.StatusBadRequest,
+			`{"default_channel": "#rel"}`:          http.StatusBadRequest,
+			`{"token": "", "default_channel": ""}`: http.StatusBadRequest,
+			`not json`:                             http.StatusBadRequest,
+		} {
+			w := serveWebhookAPI(t, authToken, "PUT", "/settings/slack", body)
+			assert.Equal(t, status, w.Code, "%s: %s", body, w.Body.String())
+		}
+		_, err := webhooks.GetSlackSettings(context.TODO(), mongoDatabase, "admin")
+		assert.ErrorIs(t, err, webhooks.ErrSlackNotConfigured, "nothing is stored")
+	})
+
+	t.Run("admin only", func(t *testing.T) {
+		for _, method := range []string{"GET", "PUT", "DELETE"} {
+			w := serveWebhookAPI(t, teamUserToken, method, "/settings/slack", `{"default_channel": "#x"}`)
+			assert.Equal(t, http.StatusForbidden, w.Code, "%s: %s", method, w.Body.String())
+		}
+	})
+
+	require.NoError(t, webhooks.SaveSlackSettings(context.TODO(), mongoDatabase, &webhooks.SlackSettings{
+		Owner: "admin", BotToken: "xoxb-integration-secret", TeamID: "T1", TeamName: "Acme",
+		BotUserID: "U1", BotUserName: "faynosync", UpdatedAt: time.Now().UTC(), UpdatedBy: "admin",
+	}))
+	var rawSettings bson.M
+	require.NoError(t, mongoDatabase.Collection("slack_settings").FindOne(context.TODO(), bson.M{"owner": "admin"}).Decode(&rawSettings))
+	sealedToken, _ := rawSettings["bot_token"].(string)
+	assert.True(t, strings.HasPrefix(sealedToken, "v1:"), "the token is stored sealed: %q", sealedToken)
+	assert.NotContains(t, sealedToken, "xoxb-integration-secret")
+
+	t.Run("configured, the token is never returned", func(t *testing.T) {
+		w := serveWebhookAPI(t, authToken, "PUT", "/settings/slack", `{"default_channel": "#releases"}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.NotContains(t, w.Body.String(), "xoxb-integration-secret")
+
+		w = serveWebhookAPI(t, authToken, "GET", "/settings/slack", "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.NotContains(t, w.Body.String(), "xoxb-integration-secret")
+		var view webhooks.SlackSettingsView
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &view))
+		assert.True(t, view.Configured)
+		assert.Equal(t, "Acme", view.TeamName)
+		assert.Equal(t, "faynosync", view.BotUserName)
+		assert.Equal(t, "#releases", view.DefaultChannel)
+
+		stored, err := webhooks.GetSlackSettings(context.TODO(), mongoDatabase, "admin")
+		require.NoError(t, err)
+		assert.Equal(t, "xoxb-integration-secret", stored.BotToken, "changing the default channel keeps the token")
+
+		w = serveWebhookAPI(t, authToken, "PUT", "/settings/slack", `{"default_channel": "not a channel"}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	})
+
+	var hook webhooks.WebhookView
+	t.Run("slack_bot webhook", func(t *testing.T) {
+		invalid := map[string]string{
+			"url instead of channel": `{"app_id":"` + appID + `","name":"bot","format":"slack_bot","url":"https://hooks.slack.com/services/T/B/X","channel":"#releases","events":["tuf.bump.failed"]}`,
+			"no channel":             slackBotBody("", "tuf.bump.failed"),
+			"channel name without #": slackBotBody("releases", "tuf.bump.failed"),
+			"channel with spaces":    slackBotBody("#rel eases", "tuf.bump.failed"),
+			"channel on discord":     `{"app_id":"` + appID + `","name":"d","format":"discord","url":"https://discord.com/api/webhooks/1/t","channel":"#x","events":["tuf.bump.failed"]}`,
+			"uploaded on incoming":   webhookCreateBody(t, appID, "n", "https://hooks.slack.com/services/T/B/X", "slack", "version.uploaded"),
+		}
+		for name, body := range invalid {
+			w := serveWebhookAPI(t, authToken, "POST", "/webhooks", body)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", name, w.Body.String())
+		}
+
+		w := serveWebhookAPI(t, authToken, "POST", "/webhooks", slackBotBody(" C0123ABCD ", "tuf.bump.failed", "version.uploaded"))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var resp struct {
+			Webhook webhooks.WebhookView `json:"webhook"`
+			Secret  string               `json:"secret"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		hook = resp.Webhook
+		assert.Equal(t, "slack_bot", hook.Format)
+		assert.Equal(t, "C0123ABCD", hook.Channel)
+		assert.Empty(t, hook.URL)
+		assert.Empty(t, resp.Secret)
+		assert.Equal(t, []string{"version.uploaded", "tuf.bump.failed"}, hook.Events)
+
+		for body, status := range map[string]int{
+			`{"channel": "#builds"}`:                            http.StatusOK,
+			`{"channel": "builds"}`:                             http.StatusBadRequest,
+			`{"url": "https://hooks.slack.com/services/T/B/X"}`: http.StatusBadRequest,
+			`{"format": "slack"}`:                               http.StatusBadRequest,
+		} {
+			w := serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+hook.ID, body)
+			assert.Equal(t, status, w.Code, "%s: %s", body, w.Body.String())
+		}
+		assert.Equal(t, "#builds", listWebhooks(t, authToken, appID)[0].Channel)
+	})
+
+	t.Run("removing the token", func(t *testing.T) {
+		w := serveWebhookAPI(t, authToken, "DELETE", "/settings/slack", "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.JSONEq(t, `{"deleted": true}`, w.Body.String())
+
+		w = serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+hook.ID, `{"channel": "#other"}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code, "an enabled slack_bot webhook needs the token: %s", w.Body.String())
+		w = serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+hook.ID, `{"enabled": false}`)
+		assert.Equal(t, http.StatusOK, w.Code, "it can still be disabled: %s", w.Body.String())
+		w = serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+hook.ID, `{"enabled": true}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	})
 }
 
 func TestRegenerateReportKeyTeamUser(t *testing.T) {

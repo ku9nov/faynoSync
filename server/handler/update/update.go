@@ -472,10 +472,14 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 		info.MaterializeSparkleForTuplesOrFull(c.Request.Context(), db, viper.GetViper(), s3Owner, appName, tuples, checkAppVisibility)
 	}
 
-	if len(links) > 0 {
-		create.NotifySlackForApp(repository, objID, owner, rdb, viper.GetViper())
+	// A publish transition reaches every card of the version by itself; a change without one
+	// (changelog, critical, rollout) only edits the cards that exist.
+	switch {
+	case len(links) > 0:
+		create.EmitVersionEvent(repository, appID, objID, webhooks.EventVersionUploaded, owner)
+	case publishEvent == "" && result:
+		create.EmitVersionEvent(repository, appID, objID, webhooks.EventVersionUpdated, owner)
 	}
-
 	if publishEvent != "" {
 		create.EmitVersionEvent(repository, appID, objID, publishEvent, owner)
 	}

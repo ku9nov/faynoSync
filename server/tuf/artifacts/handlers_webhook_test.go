@@ -58,7 +58,7 @@ func TestPostDeleteArtifacts_RemovalFailureQueuesWebhookForTheApp(t *testing.T) 
 	// so this test never touches deliveries of other tests sharing the database.
 	stopped, cancel := context.WithCancel(ctx)
 	cancel()
-	webhooks.Start(stopped, db)
+	webhooks.Start(stopped, db, nil, nil)
 
 	oldAPI := viper.GetViper().GetString("API_URL")
 	viper.GetViper().Set("API_URL", "http://api.example.com")

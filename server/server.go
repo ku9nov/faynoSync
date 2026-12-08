@@ -28,6 +28,12 @@ func validateSecrets(config *viper.Viper, releaseMode bool) error {
 	if len(config.GetString("JWT_SECRET")) < minJWTSecretBytes {
 		return fmt.Errorf("JWT_SECRET is empty or shorter than %d bytes; generate one with: openssl rand -base64 32", minJWTSecretBytes)
 	}
+	// Optional: without it the server runs, and only saving webhook and Slack bot secrets fails.
+	if key := config.GetString(webhooks.EnvSecretsKey); key == "" {
+		logrus.Debugf("%s is not set: webhooks and the Slack bot cannot be saved until it is", webhooks.EnvSecretsKey)
+	} else if len(key) < webhooks.MinSecretsKeyBytes {
+		return fmt.Errorf("%s is shorter than %d bytes; generate one with: openssl rand -base64 32", webhooks.EnvSecretsKey, webhooks.MinSecretsKeyBytes)
+	}
 
 	devSecrets := []struct {
 		key  string
@@ -35,6 +41,7 @@ func validateSecrets(config *viper.Viper, releaseMode bool) error {
 	}{
 		{"JWT_SECRET", "forge admin tokens"},
 		{"API_KEY", "create admin accounts through /signup"},
+		{webhooks.EnvSecretsKey, "decrypt stored webhook URLs, signing secrets and Slack bot tokens"},
 	}
 	for _, s := range devSecrets {
 		if !strings.HasPrefix(config.GetString(s.key), insecureDevSecretPrefix) {
@@ -80,7 +87,7 @@ func StartServer(config *viper.Viper) {
 	}
 	redisClient := redisdb.ConnectToRedis(redisConfig)
 
-	webhooks.Start(context.Background(), mongoDatabase)
+	webhooks.Start(context.Background(), mongoDatabase, redisClient, db)
 
 	handler := handler.NewAppHandler(client, db, mongoDatabase, redisClient, config.GetBool("PERFORMANCE_MODE"))
 	os.Setenv("API_KEY", config.GetString("API_KEY"))
@@ -174,6 +181,11 @@ func StartServer(config *viper.Viper) {
 	router.POST("/token/create", authMiddleware, utils.AdminOnlyMiddleware(mongoDatabase), handler.CreateToken)
 	router.GET("/token/list", authMiddleware, utils.AdminOnlyMiddleware(mongoDatabase), handler.ListTokens)
 	router.DELETE("/token/delete", authMiddleware, utils.AdminOnlyMiddleware(mongoDatabase), handler.DeleteToken)
+
+	// Slack bot token for slack_bot webhooks: per admin, write-only
+	router.GET("/settings/slack", authMiddleware, utils.AdminOnlyMiddleware(mongoDatabase), handler.GetSlackSettings)
+	router.PUT("/settings/slack", authMiddleware, utils.AdminOnlyMiddleware(mongoDatabase), handler.PutSlackSettings)
+	router.DELETE("/settings/slack", authMiddleware, utils.AdminOnlyMiddleware(mongoDatabase), handler.DeleteSlackSettings)
 
 	// Reports routes
 	router.GET("/report-keys/list", utils.CheckPermission(utils.PermissionEdit, utils.ResourceApps, mongoDatabase), handler.ListReportKeys)

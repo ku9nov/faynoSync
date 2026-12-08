@@ -31,6 +31,7 @@ type createRequest struct {
 	AppID   string   `json:"app_id"`
 	Name    string   `json:"name"`
 	URL     string   `json:"url"`
+	Channel string   `json:"channel"`
 	Format  string   `json:"format"`
 	Events  []string `json:"events"`
 	Enabled *bool    `json:"enabled"`
@@ -39,6 +40,7 @@ type createRequest struct {
 type updateRequest struct {
 	Name    *string   `json:"name"`
 	URL     *string   `json:"url"`
+	Channel *string   `json:"channel"`
 	Format  *string   `json:"format"`
 	Events  *[]string `json:"events"`
 	Enabled *bool     `json:"enabled"`
@@ -111,15 +113,34 @@ func Create(c *gin.Context, repository db.AppRepository, database *mongo.Databas
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	events, err := webhooks.NormalizeEvents(req.Events)
+	events, err := webhooks.NormalizeEvents(req.Format, req.Events)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	url := strings.TrimSpace(req.URL)
-	if err := webhooks.ValidateURL(url); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
+	channel := strings.TrimSpace(req.Channel)
+	if req.Format == webhooks.FormatSlackBot {
+		if url != "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "a slack_bot webhook has no url, set channel instead"})
+			return
+		}
+		if channel, err = webhooks.ValidateSlackChannel(channel); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		if !requireSlackBot(c, ctx, database, app.Owner) {
+			return
+		}
+	} else {
+		if channel != "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "channel is only for slack_bot webhooks"})
+			return
+		}
+		if err := webhooks.ValidateURL(url); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
 	}
 
 	count, err := webhooks.CountWebhooks(ctx, database, appID)
@@ -140,6 +161,7 @@ func Create(c *gin.Context, repository db.AppRepository, database *mongo.Databas
 		Owner:     app.Owner,
 		Name:      name,
 		URL:       url,
+		Channel:   channel,
 		Format:    req.Format,
 		Events:    events,
 		Enabled:   req.Enabled == nil || *req.Enabled,
@@ -160,7 +182,9 @@ func Create(c *gin.Context, repository db.AppRepository, database *mongo.Databas
 
 	if err := webhooks.InsertWebhook(ctx, database, hook); err != nil {
 		logrus.Debugf("Failed to create webhook for app %s: %v", appID.Hex(), err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		if !respondSecretsError(c, err) {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		}
 		return
 	}
 	logrus.Debugf("Webhook %s (%s) created for app %s by %s", hook.ID.Hex(), hook.Format, appID.Hex(), requester)
@@ -201,14 +225,30 @@ func Update(c *gin.Context, repository db.AppRepository, database *mongo.Databas
 	}
 	if req.URL != nil {
 		url := strings.TrimSpace(*req.URL)
+		if hook.Format == webhooks.FormatSlackBot {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "a slack_bot webhook has no url, set channel instead"})
+			return
+		}
 		if err := webhooks.ValidateURL(url); err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
 		set["url"] = url
 	}
+	if req.Channel != nil {
+		if hook.Format != webhooks.FormatSlackBot {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "channel is only for slack_bot webhooks"})
+			return
+		}
+		channel, err := webhooks.ValidateSlackChannel(*req.Channel)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+			return
+		}
+		set["channel"] = channel
+	}
 	if req.Events != nil {
-		events, err := webhooks.NormalizeEvents(*req.Events)
+		events, err := webhooks.NormalizeEvents(hook.Format, *req.Events)
 		if err != nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
@@ -220,6 +260,14 @@ func Update(c *gin.Context, repository db.AppRepository, database *mongo.Databas
 	}
 	if len(set) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "nothing to update"})
+		return
+	}
+	// Disabling, or editing while disabled, stays possible after the token is removed.
+	enabled := hook.Enabled
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	if hook.Format == webhooks.FormatSlackBot && enabled && !requireSlackBot(c, ctx, database, hook.Owner) {
 		return
 	}
 
@@ -324,6 +372,27 @@ func ListDeliveries(c *gin.Context, repository db.AppRepository, database *mongo
 	c.JSON(http.StatusOK, gin.H{"items": items, "total": total, "page": page, "limit": limit})
 }
 
+// requireSlackBot checks the app owner's token, which every slack_bot webhook of the app posts with.
+func requireSlackBot(c *gin.Context, ctx context.Context, database *mongo.Database, owner string) bool {
+	settings, err := webhooks.GetSlackSettings(ctx, database, owner)
+	if errors.Is(err, webhooks.ErrSlackNotConfigured) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return false
+	}
+	if err != nil {
+		logrus.Debugf("Failed to load Slack settings of %s: %v", owner, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		return false
+	}
+	if _, err := settings.Token(); err != nil {
+		if !respondSecretsError(c, err) {
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		}
+		return false
+	}
+	return true
+}
+
 func requesterFrom(c *gin.Context) (string, bool) {
 	requester, err := utils.GetUsernameFromContext(c)
 	if err != nil {
@@ -372,7 +441,19 @@ func respondStoreError(c *gin.Context, err error) {
 		return
 	}
 	logrus.Debugf("Webhook store error: %v", err)
-	c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+	if !respondSecretsError(c, err) {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+	}
+}
+
+// respondSecretsError answers 503 when SECRETS_ENCRYPTION_KEY is missing or too short: the
+// operator has to set it, and nothing was stored.
+func respondSecretsError(c *gin.Context, err error) bool {
+	if !webhooks.IsSecretsConfigError(err) {
+		return false
+	}
+	c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
+	return true
 }
 
 func positiveQuery(c *gin.Context, name string, fallback int64) (int64, error) {

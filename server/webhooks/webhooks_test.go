@@ -283,16 +283,46 @@ func TestMaskURL(t *testing.T) {
 }
 
 func TestNormalizeEvents(t *testing.T) {
-	events, err := NormalizeEvents([]string{EventTufBumpFailed, EventVersionPublished, EventVersionPublished})
+	events, err := NormalizeEvents(FormatGeneric, []string{EventTufBumpFailed, EventVersionPublished, EventVersionUploaded, EventVersionPublished})
 	require.NoError(t, err)
-	assert.Equal(t, []string{EventVersionPublished, EventTufBumpFailed}, events)
+	assert.Equal(t, []string{EventVersionUploaded, EventVersionPublished, EventTufBumpFailed}, events)
 
-	_, err = NormalizeEvents(nil)
+	_, err = NormalizeEvents(FormatGeneric, nil)
 	assert.ErrorIs(t, err, ErrInvalidWebhook)
-	_, err = NormalizeEvents([]string{EventPing})
+	_, err = NormalizeEvents(FormatGeneric, []string{EventPing})
 	assert.ErrorIs(t, err, ErrInvalidWebhook, "ping is not subscribable")
-	_, err = NormalizeEvents([]string{"version.created"})
+	_, err = NormalizeEvents(FormatDiscord, []string{EventVersionUpdated})
+	assert.ErrorIs(t, err, ErrInvalidWebhook, "version.updated is internal")
+	_, err = NormalizeEvents(FormatGeneric, []string{"version.created"})
 	assert.ErrorIs(t, err, ErrInvalidWebhook)
+}
+
+// To verify: drop the FormatSlack check in NormalizeEvents; the incoming webhook accepts uploads.
+func TestNormalizeEventsUploadedNeedsAnEditableFormat(t *testing.T) {
+	for _, format := range []string{FormatGeneric, FormatDiscord, FormatSlackBot} {
+		_, err := NormalizeEvents(format, []string{EventVersionUploaded})
+		assert.NoError(t, err, format)
+	}
+	_, err := NormalizeEvents(FormatSlack, []string{EventVersionUploaded, EventVersionPublished})
+	assert.ErrorIs(t, err, ErrInvalidWebhook)
+}
+
+func TestValidateSlackChannel(t *testing.T) {
+	for _, channel := range []string{"C0123ABCD", "G01ABC", "#releases", " #релізи "} {
+		_, err := ValidateSlackChannel(channel)
+		assert.NoError(t, err, channel)
+	}
+	for _, channel := range []string{"", "#", "releases", "c0123", "C0", "#rel eases", "#" + strings.Repeat("a", maxSlackChannelLength)} {
+		_, err := ValidateSlackChannel(channel)
+		assert.ErrorIs(t, err, ErrInvalidWebhook, channel)
+	}
+}
+
+func TestValidateSlackToken(t *testing.T) {
+	assert.NoError(t, ValidateSlackToken("xoxb-123-456-abc"))
+	for _, token := range []string{"", "xoxp-123", "xoxe.xoxb-1-abc", "xoxb-12 3", "xoxb-" + strings.Repeat("a", maxSlackTokenLength)} {
+		assert.ErrorIs(t, ValidateSlackToken(token), ErrInvalidSlackToken, token)
+	}
 }
 
 func TestValidateNameAndFormat(t *testing.T) {
@@ -304,7 +334,7 @@ func TestValidateNameAndFormat(t *testing.T) {
 	_, err = ValidateName(strings.Repeat("я", maxNameLength+1))
 	assert.Error(t, err)
 
-	for _, format := range []string{FormatGeneric, FormatDiscord, FormatSlack} {
+	for _, format := range []string{FormatGeneric, FormatDiscord, FormatSlack, FormatSlackBot} {
 		assert.NoError(t, ValidateFormat(format))
 	}
 	assert.Error(t, ValidateFormat("teams"))

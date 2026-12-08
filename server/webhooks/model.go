@@ -12,10 +12,16 @@ const (
 )
 
 const (
-	FormatGeneric = "generic"
-	FormatDiscord = "discord"
-	FormatSlack   = "slack"
+	FormatGeneric  = "generic"
+	FormatDiscord  = "discord"
+	FormatSlack    = "slack"
+	FormatSlackBot = "slack_bot"
 )
+
+// Formats that keep one message per version and edit it, instead of posting per event.
+func keepsVersionCard(format string) bool {
+	return format == FormatDiscord || format == FormatSlackBot
+}
 
 const (
 	StatusPending    = "pending"
@@ -25,21 +31,29 @@ const (
 	statusRetrying   = "retrying"
 )
 
+// Webhook holds URL and Secret in plain text in memory only: the store functions write them
+// sealed to the url and secret fields and open them on every read.
 type Webhook struct {
 	ID           primitive.ObjectID `bson:"_id"`
 	AppID        primitive.ObjectID `bson:"app_id"`
 	Owner        string             `bson:"owner"`
 	Name         string             `bson:"name"`
-	URL          string             `bson:"url"`
+	URL          string             `bson:"-"`
+	SealedURL    string             `bson:"url"`
+	Channel      string             `bson:"channel,omitempty"`
 	Format       string             `bson:"format"`
 	Events       []string           `bson:"events"`
 	Enabled      bool               `bson:"enabled"`
-	Secret       string             `bson:"secret,omitempty"`
+	Secret       string             `bson:"-"`
+	SealedSecret string             `bson:"secret,omitempty"`
 	SecretPrefix string             `bson:"secret_prefix,omitempty"`
 	CreatedBy    string             `bson:"created_by"`
 	CreatedAt    time.Time          `bson:"created_at"`
 	UpdatedAt    time.Time          `bson:"updated_at"`
 	LastDelivery *LastDelivery      `bson:"last_delivery,omitempty"`
+	// openErr is why URL or Secret could not be opened. The webhook can still be listed,
+	// edited and deleted; deliveries fail with it.
+	openErr error
 }
 
 type LastDelivery struct {

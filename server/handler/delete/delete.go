@@ -256,7 +256,7 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 	if result > 0 {
 		for _, version := range versions {
 			snapshot := webhooks.VersionData{Version: webhooks.VersionPayloadFrom(version)}
-			webhooks.EmitByAppName(owner, appName, webhooks.EventVersionDeleted, username, func(context.Context) (any, error) {
+			webhooks.EmitVersionByAppName(owner, appName, version.ID, webhooks.EventVersionDeleted, username, func(context.Context) (any, error) {
 				return snapshot, nil
 			})
 		}
@@ -272,17 +272,6 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 	// The documents are already gone, so storage failures must not abort the rest
 	// of the cleanup - report the leftovers instead.
 	failedLinks := deleteLinksFromStorage(links, checkAppVisibility, env)
-
-	if viper.GetBool("SLACK_ENABLE") && rdb != nil {
-		for _, version := range versions {
-			if version.Version == "" {
-				continue
-			}
-			if err := utils.DeleteSlackNotificationState(owner, version.Channel, appName, version.Version, rdb); err != nil {
-				logrus.Error("Error cleaning Slack notification state after version deletion: ", err)
-			}
-		}
-	}
 
 	create.InvalidateAppCaches(ctx, db, rdb, performanceMode, owner, appName, channels, env)
 
@@ -380,51 +369,8 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 		info.MaterializeSparkleForTuplesOrFull(c.Request.Context(), db, env, owner, ctxQueryMap["app_name"].(string), deleteTuples, checkAppVisibility)
 	}
 
-	if result && len(links) > 0 && viper.GetBool("SLACK_ENABLE") && rdb != nil {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-
-			humanReadableData, err := repository.FetchAppByID(objID, ctx)
-			if err != nil || len(humanReadableData) == 0 {
-				logrus.Error("Error fetching human-readable data for Slack notification: ", err)
-				return
-			}
-
-			slackData := humanReadableData[0]
-
-			var platforms, arches, artifacts, pkgs []string
-			for _, artifact := range slackData.Artifacts {
-				platforms = append(platforms, artifact.Platform)
-				arches = append(arches, artifact.Arch)
-				artifacts = append(artifacts, artifact.Link)
-				pkgs = append(pkgs, artifact.Package)
-			}
-
-			var changelog []string
-			for _, change := range slackData.Changelog {
-				if strings.TrimSpace(change.Changes) == "" {
-					continue
-				}
-				changelog = append(changelog, change.Changes)
-			}
-
-			utils.UpdateSlackNotificationIfExists(
-				owner,
-				slackData.AppName,
-				slackData.Channel,
-				slackData.Version,
-				platforms,
-				arches,
-				artifacts,
-				changelog,
-				pkgs,
-				viper.GetViper(),
-				rdb,
-				slackData.Published,
-				slackData.Critical,
-			)
-		}()
+	if result {
+		create.EmitVersionEventByAppName(repository, owner, ctxQueryMap["app_name"].(string), objID, webhooks.EventVersionUpdated, username)
 	}
 
 	artifactResponse := gin.H{"deleteSpecificArtifactResult": result}

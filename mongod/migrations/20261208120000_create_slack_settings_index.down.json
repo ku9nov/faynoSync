@@ -1,0 +1,6 @@
+[
+  {
+    "dropIndexes": "slack_settings",
+    "index": "slack_settings_owner_unique"
+  }
+]

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -34,11 +35,16 @@ type storedEnvelope struct {
 type message struct {
 	title       string
 	description string
-	code        bool
-	fields      []messageField
-	color       int
-	footer      string
-	timestamp   time.Time
+	// descriptionLabel heads the description in Slack, which has no embed description.
+	descriptionLabel string
+	code             bool
+	fields           []messageField
+	artifacts        []ArtifactPayload
+	// linkFiles is false once the files are gone: their links would be dead.
+	linkFiles bool
+	color     int
+	footer    string
+	timestamp time.Time
 }
 
 type messageField struct {
@@ -64,7 +70,7 @@ func renderBody(format, payload string) ([]byte, error) {
 	switch format {
 	case FormatDiscord:
 		return marshalJSON(discordMessage(msg))
-	case FormatSlack:
+	case FormatSlack, FormatSlackBot:
 		return marshalJSON(slackMessage(msg))
 	}
 	return nil, fmt.Errorf("unknown webhook format %q", format)
@@ -82,15 +88,19 @@ func marshalJSON(v any) ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
+func footerText(event string, actor *string) string {
+	if actor != nil && *actor != "" {
+		return event + " · by " + *actor
+	}
+	return event
+}
+
 func summarize(envelope storedEnvelope) (message, error) {
 	app := envelope.App.Name
 	msg := message{
-		footer:    envelope.Event,
+		footer:    footerText(envelope.Event, envelope.Actor),
 		timestamp: envelope.OccurredAt,
 		color:     colorBlue,
-	}
-	if envelope.Actor != nil && *envelope.Actor != "" {
-		msg.footer += " · by " + *envelope.Actor
 	}
 
 	switch envelope.Event {
@@ -113,6 +123,7 @@ func summarize(envelope storedEnvelope) (message, error) {
 		case EventVersionPublished:
 			msg.color = colorGreen
 			msg.description = v.Changelog
+			msg.descriptionLabel = "Changelog"
 			if v.RolloutPercent < 100 {
 				msg.fields = append(msg.fields, messageField{name: "Rollout", value: fmt.Sprintf("%d%%", v.RolloutPercent), inline: true})
 			}
@@ -121,9 +132,8 @@ func summarize(envelope storedEnvelope) (message, error) {
 		case EventVersionDeleted:
 			msg.color = colorOrange
 		}
-		if lines := artifactLines(v.Artifacts); lines != "" {
-			msg.fields = append(msg.fields, messageField{name: "Artifacts", value: lines})
-		}
+		msg.artifacts = v.Artifacts
+		msg.linkFiles = envelope.Event != EventVersionDeleted
 
 	case EventReportGroupCreated, EventReportGroupReopened:
 		var data ReportGroupData
@@ -139,6 +149,7 @@ func summarize(envelope storedEnvelope) (message, error) {
 			msg.color = colorOrange
 		}
 		msg.description = g.Event.Reason
+		msg.descriptionLabel = "Reason"
 		msg.fields = append(msg.fields,
 			messageField{name: "Version", value: orDash(g.Application.Version), inline: true},
 			messageField{name: "Channel", value: orDash(g.Application.Channel), inline: true},
@@ -159,6 +170,7 @@ func summarize(envelope storedEnvelope) (message, error) {
 		msg.title = fmt.Sprintf("%s: %s for %s", app, what, data.Version)
 		msg.color = colorRed
 		msg.description = data.Error
+		msg.descriptionLabel = "Error"
 		msg.code = true
 		msg.fields = append(msg.fields,
 			messageField{name: "Task", value: orDash(data.Task), inline: true},
@@ -173,6 +185,7 @@ func summarize(envelope storedEnvelope) (message, error) {
 		msg.title = fmt.Sprintf("%s: TUF online metadata re-sign failed", app)
 		msg.color = colorRed
 		msg.description = data.Error
+		msg.descriptionLabel = "Error"
 		msg.code = true
 		msg.fields = append(msg.fields,
 			messageField{name: "Stage", value: orDash(data.Stage), inline: true},
@@ -193,20 +206,128 @@ func summarize(envelope storedEnvelope) (message, error) {
 	return msg, nil
 }
 
-func artifactLines(artifacts []ArtifactPayload) string {
-	var lines []string
-	for i, artifact := range artifacts {
-		if i == maxArtifactLines {
-			lines = append(lines, fmt.Sprintf("+%d more", len(artifacts)-maxArtifactLines))
+// versionCard is the one message a Discord or Slack bot webhook keeps for a version and
+// edits as the version changes. A deleted version keeps its card, without links.
+func versionCard(envelope storedEnvelope, version VersionPayload, deleted bool) message {
+	event := envelope.Event
+	msg := message{
+		title:            fmt.Sprintf("%s %s", envelope.App.Name, version.Version),
+		description:      version.Changelog,
+		descriptionLabel: "Changelog",
+		artifacts:        version.Artifacts,
+		linkFiles:        !deleted,
+		color:            colorGray,
+		timestamp:        envelope.OccurredAt,
+	}
+	if version.Channel != "" {
+		msg.title += fmt.Sprintf(" (%s)", version.Channel)
+	}
+	switch {
+	case deleted:
+		msg.title += " deleted"
+		msg.color = colorOrange
+		event = EventVersionDeleted
+	case version.Published:
+		msg.color = colorGreen
+	}
+	msg.footer = footerText(event, envelope.Actor)
+	msg.fields = append(msg.fields,
+		messageField{name: "Published", value: yesNo(version.Published), inline: true},
+		messageField{name: "Critical", value: yesNo(version.Critical), inline: true},
+	)
+	if version.RolloutPercent < 100 {
+		msg.fields = append(msg.fields, messageField{name: "Rollout", value: fmt.Sprintf("%d%%", version.RolloutPercent), inline: true})
+	}
+	return msg
+}
+
+func artifactLabel(artifact ArtifactPayload) string {
+	return strings.TrimSpace(fmt.Sprintf("%s/%s %s", artifact.Platform, artifact.Arch, artifact.Package))
+}
+
+// linkTarget returns the artifact link only when it is an http(s) URL: anything else is
+// shown as a plain label rather than handed to the receiver as a link.
+func linkTarget(raw string) (string, bool) {
+	parsed, err := url.Parse(raw)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return "", false
+	}
+	return raw, true
+}
+
+var (
+	discordMarkdown = strings.NewReplacer(
+		`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`,
+		"[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`,
+	)
+	discordURLEscape = strings.NewReplacer("(", "%28", ")", "%29", " ", "%20", "<", "%3C", ">", "%3E")
+	slackURLEscape   = strings.NewReplacer("&", "&amp;", "<", "%3C", ">", "%3E", "|", "%7C", " ", "%20")
+)
+
+func discordArtifactLines(msg message) []string {
+	lines := make([]string, 0, len(msg.artifacts))
+	for _, artifact := range msg.artifacts {
+		label := discordMarkdown.Replace(artifactLabel(artifact))
+		if target, ok := linkTarget(artifact.Link); ok && msg.linkFiles {
+			lines = append(lines, "["+label+"]("+discordURLEscape.Replace(target)+")")
+			continue
+		}
+		lines = append(lines, label)
+	}
+	return lines
+}
+
+func slackArtifactLines(msg message) []string {
+	lines := make([]string, 0, len(msg.artifacts))
+	for _, artifact := range msg.artifacts {
+		label := escapeSlack(artifactLabel(artifact))
+		if target, ok := linkTarget(artifact.Link); ok && msg.linkFiles {
+			lines = append(lines, "<"+slackURLEscape.Replace(target)+"|"+label+">")
+			continue
+		}
+		lines = append(lines, label)
+	}
+	return lines
+}
+
+// fitLines joins whole lines within limit runes and maxLines lines. What does not fit is
+// counted in a final "+N more" line: a link cut in half would point somewhere else.
+func fitLines(lines []string, limit, maxLines int) string {
+	var b strings.Builder
+	used, kept := 0, 0
+	for i, line := range lines {
+		if i == maxLines {
 			break
 		}
-		lines = append(lines, strings.TrimSpace(fmt.Sprintf("%s/%s %s", artifact.Platform, artifact.Arch, artifact.Package)))
+		cost := utf8.RuneCountInString(line)
+		if kept > 0 {
+			cost++
+		}
+		reserve := 0
+		if rest := len(lines) - i - 1; rest > 0 {
+			reserve = len(fmt.Sprintf("\n+%d more", rest))
+		}
+		if used+cost+reserve > limit {
+			break
+		}
+		if kept > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(line)
+		used += cost
+		kept++
 	}
-	return strings.Join(lines, "\n")
+	if rest := len(lines) - kept; rest > 0 {
+		if kept > 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "+%d more", rest)
+	}
+	return b.String()
 }
 
 type discordPayload struct {
-	Username        string                 `json:"username"`
+	Username        string                 `json:"username,omitempty"`
 	AllowedMentions discordAllowedMentions `json:"allowed_mentions"`
 	Embeds          []discordEmbed         `json:"embeds"`
 }
@@ -253,6 +374,12 @@ func discordMessage(msg message) discordPayload {
 			Inline: field.inline,
 		})
 	}
+	if len(msg.artifacts) > 0 {
+		embed.Fields = append(embed.Fields, discordField{
+			Name:  "Artifacts",
+			Value: fitLines(discordArtifactLines(msg), maxFieldValue, maxArtifactLines),
+		})
+	}
 	return discordPayload{
 		Username:        "faynoSync",
 		AllowedMentions: discordAllowedMentions{Parse: []string{}},
@@ -260,7 +387,16 @@ func discordMessage(msg message) discordPayload {
 	}
 }
 
-func slackMessage(msg message) map[string]any {
+type slackPayload struct {
+	Text   string           `json:"text"`
+	Blocks []map[string]any `json:"blocks"`
+}
+
+const slackArtifactsHeading = "*Artifacts*\n"
+
+// slackMessage lays the card out as header, fields in two columns, a divider, then artifacts
+// and the description under bold headings, and a small footer with the event time.
+func slackMessage(msg message) slackPayload {
 	title := truncate(msg.title, maxTitle)
 	blocks := []map[string]any{
 		{"type": "header", "text": map[string]any{"type": "plain_text", "text": title, "emoji": false}},
@@ -269,25 +405,53 @@ func slackMessage(msg message) map[string]any {
 	if len(msg.fields) > 0 {
 		fields := make([]map[string]any, 0, len(msg.fields))
 		for _, field := range msg.fields {
-			text := fmt.Sprintf("*%s:*\n%s", field.name, slackTruncate(orDash(field.value), maxFieldValue))
+			text := fmt.Sprintf("*%s*\n%s", field.name, slackTruncate(orDash(field.value), maxFieldValue))
 			fields = append(fields, map[string]any{"type": "mrkdwn", "text": text})
 		}
 		blocks = append(blocks, map[string]any{"type": "section", "fields": fields})
 	}
 
-	if text := description(msg, slackSectionLimit, slackTruncate); text != "" {
-		blocks = append(blocks, map[string]any{
-			"type": "section",
-			"text": map[string]any{"type": "mrkdwn", "text": text},
-		})
+	var body []map[string]any
+	if len(msg.artifacts) > 0 {
+		links := slackArtifactLines(msg)
+		for i := range links {
+			links[i] = "• " + links[i]
+		}
+		lines := fitLines(links, slackSectionLimit-utf8.RuneCountInString(slackArtifactsHeading), maxArtifactLines)
+		body = append(body, slackSection(slackArtifactsHeading+lines))
 	}
+	heading := ""
+	if msg.descriptionLabel != "" {
+		heading = "*" + msg.descriptionLabel + "*\n"
+	}
+	if text := description(msg, slackSectionLimit-utf8.RuneCountInString(heading), slackTruncate); text != "" {
+		body = append(body, slackSection(heading+text))
+	}
+	if len(body) > 0 && len(msg.fields) > 0 {
+		blocks = append(blocks, map[string]any{"type": "divider"})
+	}
+	blocks = append(blocks, body...)
 
+	footer := escapeSlack(msg.footer)
+	if !msg.timestamp.IsZero() {
+		footer += " · " + slackDate(msg.timestamp)
+	}
 	blocks = append(blocks, map[string]any{
 		"type":     "context",
-		"elements": []map[string]any{{"type": "mrkdwn", "text": escapeSlack(msg.footer)}},
+		"elements": []map[string]any{{"type": "mrkdwn", "text": footer}},
 	})
 
-	return map[string]any{"text": escapeSlack(title), "blocks": blocks}
+	return slackPayload{Text: escapeSlack(title), Blocks: blocks}
+}
+
+func slackSection(text string) map[string]any {
+	return map[string]any{"type": "section", "text": map[string]any{"type": "mrkdwn", "text": text}}
+}
+
+// slackDate is shown in each reader's own time zone; the text after | is for clients that
+// cannot format it.
+func slackDate(t time.Time) string {
+	return fmt.Sprintf("<!date^%d^{date_short_pretty} at {time}|%s>", t.Unix(), t.UTC().Format("2006-01-02 15:04 UTC"))
 }
 
 func description(msg message, limit int, fit func(string, int) string) string {
