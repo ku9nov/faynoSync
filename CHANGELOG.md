@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- Per-app webhooks (`/webhooks`) for version, report group and TUF failure events, as HMAC-signed JSON or Discord and Slack messages, with retries and a delivery log; private network targets need `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`. Dashboard: Webhooks section on the app page.
+
 ## v2.11.0
 
 ### Changes

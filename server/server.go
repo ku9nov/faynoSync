@@ -9,6 +9,7 @@ import (
 	"faynoSync/server/tuf"
 	tuf_metadata "faynoSync/server/tuf/metadata"
 	"faynoSync/server/utils"
+	"faynoSync/server/webhooks"
 	"fmt"
 	"os"
 	"strings"
@@ -78,6 +79,8 @@ func StartServer(config *viper.Viper) {
 		DB:       config.GetInt("REDIS_DB"),
 	}
 	redisClient := redisdb.ConnectToRedis(redisConfig)
+
+	webhooks.Start(context.Background(), mongoDatabase)
 
 	handler := handler.NewAppHandler(client, db, mongoDatabase, redisClient, config.GetBool("PERFORMANCE_MODE"))
 	os.Setenv("API_KEY", config.GetString("API_KEY"))
@@ -179,6 +182,16 @@ func StartServer(config *viper.Viper) {
 	// Download token routes
 	router.GET("/download-tokens/list", utils.CheckPermission(utils.PermissionEdit, utils.ResourceApps, mongoDatabase), handler.ListDownloadTokens)
 	router.POST("/download-tokens/regenerate", utils.CheckPermission(utils.PermissionEdit, utils.ResourceApps, mongoDatabase), handler.RegenerateDownloadToken)
+
+	// Webhooks: per app, managed by the admin or a team user who can edit the app
+	webhookAccess := utils.CheckPermission(utils.PermissionEdit, utils.ResourceApps, mongoDatabase)
+	router.GET("/webhooks", webhookAccess, handler.ListWebhooks)
+	router.POST("/webhooks", webhookAccess, handler.CreateWebhook)
+	router.PATCH("/webhooks/:id", webhookAccess, handler.UpdateWebhook)
+	router.DELETE("/webhooks/:id", webhookAccess, handler.DeleteWebhook)
+	router.POST("/webhooks/:id/secret", webhookAccess, handler.RotateWebhookSecret)
+	router.POST("/webhooks/:id/test", webhookAccess, handler.TestWebhook)
+	router.GET("/webhooks/:id/deliveries", webhookAccess, handler.ListWebhookDeliveries)
 
 	// Reports read API (admin + team users scoped to their allowed apps)
 	if config.GetBool("REPORTS_ENABLED") {

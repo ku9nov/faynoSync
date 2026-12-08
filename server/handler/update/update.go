@@ -12,6 +12,7 @@ import (
 	"faynoSync/server/utils/updaters"
 	"faynoSync/server/utils/updaters/sparkle"
 	"faynoSync/server/utils/updaters/velopack"
+	"faynoSync/server/webhooks"
 	"mime/multipart"
 	"net/http"
 	"time"
@@ -299,6 +300,8 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 	var files []*multipart.FileHeader
 	var fileNames []string
 	var updaterType string
+	var publishEvent string
+	var appID primitive.ObjectID
 	if form != nil {
 		files = form.File["file"] // Assuming the field name is "file" not "files"
 		fileNames = create.FileNames(files)
@@ -409,24 +412,31 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 			if _, ok := ctxQueryMap["sparkle_meta"]; ok {
 				fileCtxQuery["file_name"] = files[i].Filename
 			}
-			var vp, sp bool
-			result, vp, sp, err = repository.UpdateSpecificApp(objID, owner, fileCtxQuery, link, extensions[i], c.Request.Context())
+			versionUpdate, err := repository.UpdateSpecificApp(objID, owner, fileCtxQuery, link, extensions[i], c.Request.Context())
 			if err != nil {
 				logrus.Errorf("Error updating link %d: %v", i, err)
 				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 				return
 			}
-			isVelopack = isVelopack || vp
-			isSparkle = isSparkle || sp
+			result = versionUpdate.Updated
+			isVelopack = isVelopack || versionUpdate.Velopack
+			isSparkle = isSparkle || versionUpdate.Sparkle
+			publishEvent = publishTransitionEvent(versionUpdate, publishEvent)
+			appID = versionUpdate.AppID
 		}
 	} else {
 		// Handle the case when there are no files to upload
-		result, isVelopack, isSparkle, err = repository.UpdateSpecificApp(objID, owner, ctxQueryMap, "", "", c.Request.Context())
+		versionUpdate, err := repository.UpdateSpecificApp(objID, owner, ctxQueryMap, "", "", c.Request.Context())
 		if err != nil {
 			logrus.Error(err)
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
+		result = versionUpdate.Updated
+		isVelopack = versionUpdate.Velopack
+		isSparkle = versionUpdate.Sparkle
+		publishEvent = publishTransitionEvent(versionUpdate, publishEvent)
+		appID = versionUpdate.AppID
 	}
 	appName, _ := ctxQueryMap["app_name"].(string)
 	create.InvalidatePublishCaches(
@@ -466,5 +476,21 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 		create.NotifySlackForApp(repository, objID, owner, rdb, viper.GetViper())
 	}
 
+	if publishEvent != "" {
+		create.EmitVersionEvent(repository, appID, objID, publishEvent, owner)
+	}
+
 	c.JSON(http.StatusOK, gin.H{"updatedResult.Updated": result})
+}
+
+// publishTransitionEvent keeps the first transition seen: with several files only the
+// first update can change "published", the later ones see it already changed.
+func publishTransitionEvent(update db.VersionUpdate, current string) string {
+	if current != "" || update.PublishedBefore == update.PublishedAfter {
+		return current
+	}
+	if update.PublishedAfter {
+		return webhooks.EventVersionPublished
+	}
+	return webhooks.EventVersionUnpublished
 }

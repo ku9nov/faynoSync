@@ -54,7 +54,15 @@ func (c *appRepository) GetReportContextByKey(ctx context.Context, keyValue stri
 	return &reportContext, nil
 }
 
-func (c *appRepository) IncrementReportGroup(ctx context.Context, appID primitive.ObjectID, owner, hash string, app model.ReportApplication, system model.ReportSystem, event model.ReportEvent, now time.Time) error {
+// ReportGroupChange tells whether a counted report created its group or reopened it after
+// it was resolved. Both come from a single atomic write, so each is reported once.
+type ReportGroupChange struct {
+	Created  bool
+	Reopened bool
+	Group    *model.ReportGroup
+}
+
+func (c *appRepository) IncrementReportGroup(ctx context.Context, appID primitive.ObjectID, owner, hash string, app model.ReportApplication, system model.ReportSystem, event model.ReportEvent, now time.Time) (ReportGroupChange, error) {
 	dt := primitive.NewDateTimeFromTime(now)
 	collection := c.client.Database(c.config.Database).Collection("report_groups")
 
@@ -82,14 +90,17 @@ func (c *appRepository) IncrementReportGroup(ctx context.Context, appID primitiv
 	filter := bson.M{"app_id": appID, "groupHash": hash}
 	opts := options.Update().SetUpsert(true)
 
-	_, err := collection.UpdateOne(ctx, filter, update, opts)
+	result, err := collection.UpdateOne(ctx, filter, update, opts)
 	if mongo.IsDuplicateKeyError(err) {
 		// A concurrent insert won the upsert race; retry once. The document now
 		// exists, so this becomes a plain $inc update with no insert.
-		_, err = collection.UpdateOne(ctx, filter, update, opts)
+		result, err = collection.UpdateOne(ctx, filter, update, opts)
 	}
 	if err != nil {
-		return err
+		return ReportGroupChange{}, err
+	}
+	if result.UpsertedCount > 0 {
+		return ReportGroupChange{Created: true}, nil
 	}
 
 	// A new event on a resolved group reopens it (regression). The filter matches
@@ -100,8 +111,17 @@ func (c *appRepository) IncrementReportGroup(ctx context.Context, appID primitiv
 		"$unset": bson.M{"resolvedAt": "", "resolvedBy": ""},
 	}
 	reopenFilter := bson.M{"app_id": appID, "groupHash": hash, "status": model.ReportGroupStatusResolved}
-	_, err = collection.UpdateOne(ctx, reopenFilter, reopen)
-	return err
+	var group model.ReportGroup
+	err = collection.FindOneAndUpdate(ctx, reopenFilter, reopen,
+		options.FindOneAndUpdate().SetReturnDocument(options.After),
+	).Decode(&group)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return ReportGroupChange{}, nil
+	}
+	if err != nil {
+		return ReportGroupChange{}, err
+	}
+	return ReportGroupChange{Reopened: true, Group: &group}, nil
 }
 
 func (c *appRepository) IncrementReportGroupDetails(ctx context.Context, appID primitive.ObjectID, hash string, storedDelta, rejectedDelta int, now time.Time) error {

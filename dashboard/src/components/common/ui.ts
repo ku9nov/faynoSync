@@ -31,6 +31,15 @@ export const TUF_BADGE_STYLE = {
 
 export type TufStatus = keyof typeof TUF_BADGE_STYLE;
 
+// Webhook deliveries; "retrying" is the last-delivery state of a webhook whose delivery waits for a retry.
+export const DELIVERY_STATUS_STYLE: Record<string, { label: string; badge: string; dot: string }> = {
+  pending: { label: 'Pending', badge: 'text-amber-300 border-amber-500/45', dot: 'bg-amber-500' },
+  retrying: { label: 'Retrying', badge: 'text-amber-300 border-amber-500/45', dot: 'bg-amber-500' },
+  delivering: { label: 'Delivering', badge: 'text-blue-300 border-blue-500/45', dot: 'bg-blue-500' },
+  succeeded: { label: 'Succeeded', badge: 'text-green-300 border-green-500/40', dot: 'bg-green-500' },
+  failed: { label: 'Failed', badge: 'text-red-300 border-red-500/45', dot: 'bg-red-500' },
+};
+
 export const STATUS_BADGE =
   'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[13px] font-semibold bg-violet-950/50 border';
 export const STATUS_DOT = 'w-[7px] h-[7px] rounded-full shrink-0';

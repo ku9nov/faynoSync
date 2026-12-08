@@ -7,6 +7,7 @@ import (
 	db "faynoSync/mongod"
 	"faynoSync/server/model"
 	"faynoSync/server/utils"
+	"faynoSync/server/webhooks"
 	"net/http"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/go-redis/redis/v8"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 const defaultMaxBodyBytes int64 = 262144
@@ -82,11 +84,14 @@ func IngestReport(c *gin.Context, repository db.AppRepository, rdb *redis.Client
 		return
 	}
 
-	if err := repository.IncrementReportGroup(ctx, reportCtx.AppID, reportCtx.Owner, hash, req.Application, req.System, req.Event, time.Now()); err != nil {
+	countedAt := time.Now()
+	groupChange, err := repository.IncrementReportGroup(ctx, reportCtx.AppID, reportCtx.Owner, hash, req.Application, req.System, req.Event, countedAt)
+	if err != nil {
 		logrus.Errorf("Failed to upsert report group: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 		return
 	}
+	emitReportGroupEvent(reportCtx.AppID, hash, req, groupChange, countedAt)
 
 	logrus.Debugf("Report group counted: app=%s event=%s/%s group=%s", reportCtx.AppName, req.Event.Type, req.Event.Reason, hash)
 
@@ -193,4 +198,32 @@ func bearerToken(c *gin.Context) (string, bool) {
 		return "", false
 	}
 	return token, true
+}
+
+func emitReportGroupEvent(appID primitive.ObjectID, hash string, req model.ReportIngestRequest, change db.ReportGroupChange, countedAt time.Time) {
+	var event string
+	var group webhooks.ReportGroupPayload
+	switch {
+	case change.Created:
+		event = webhooks.EventReportGroupCreated
+		group = webhooks.ReportGroupPayload{
+			GroupHash:   hash,
+			Status:      model.ReportGroupStatusOpen,
+			Event:       req.Event,
+			Application: webhooks.ReportApplicationFields{Version: req.Application.Version, Channel: req.Application.Channel},
+			System:      req.System,
+			Count:       1,
+			FirstSeen:   countedAt.UTC(),
+			LastSeen:    countedAt.UTC(),
+		}
+	case change.Reopened && change.Group != nil:
+		event = webhooks.EventReportGroupReopened
+		group = webhooks.ReportGroupPayloadFrom(change.Group)
+	default:
+		return
+	}
+	data := webhooks.ReportGroupData{ReportGroup: group}
+	webhooks.Emit(appID, event, "", func(context.Context) (any, error) {
+		return data, nil
+	})
 }

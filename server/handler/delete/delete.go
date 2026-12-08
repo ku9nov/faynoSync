@@ -7,6 +7,7 @@ import (
 	"faynoSync/server/handler/info"
 	"faynoSync/server/model"
 	"faynoSync/server/utils"
+	"faynoSync/server/webhooks"
 	"fmt"
 	"net/http"
 	"strings"
@@ -251,6 +252,15 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 		return
 	}
 	logrus.Infof("Deleted %d version(s) of app %s requested by %s", result, appName, owner)
+
+	if result > 0 {
+		for _, version := range versions {
+			snapshot := webhooks.VersionData{Version: webhooks.VersionPayloadFrom(version)}
+			webhooks.EmitByAppName(owner, appName, webhooks.EventVersionDeleted, username, func(context.Context) (any, error) {
+				return snapshot, nil
+			})
+		}
+	}
 
 	checkAppVisibility, err := utils.CheckPrivate(appName, owner, db, c)
 	if err != nil {

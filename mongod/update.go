@@ -12,6 +12,7 @@ import (
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
+	"go.mongodb.org/mongo-driver/mongo/options"
 )
 
 func (c *appRepository) UpdateDocument(collectionName string, filter bson.D, update bson.D, uniqueKey, keyType string, owner string, ctx context.Context, beforeUpdate func(docOwner string) error) (bool, error) {
@@ -230,7 +231,7 @@ func (c *appRepository) UpdateApp(id primitive.ObjectID, appName string, logo st
 		func(docOwner string) error { return c.ensureAppNameFree(ctx, appName, docOwner, &id) })
 }
 
-func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string, ctxQuery map[string]interface{}, appLink, extension string, ctx context.Context) (bool, bool, bool, error) {
+func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string, ctxQuery map[string]interface{}, appLink, extension string, ctx context.Context) (VersionUpdate, error) {
 	var appMeta appMetaDoc
 	var channelMeta, platformMeta, archMeta metaIDDoc
 	collection := c.client.Database(c.config.Database).Collection("apps")
@@ -244,7 +245,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 	var teamUser model.TeamUser
 	err = c.callerTeamUser(ctx, &teamUser)
 	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
-		return false, false, false, err
+		return VersionUpdate{}, err
 	}
 
 	// If user is a team user, check permissions
@@ -254,7 +255,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		// Check if the team user has permission to edit apps
 		if !teamUser.Permissions.Apps.Edit {
 			logrus.Debugf("Team user %s does not have permission to edit apps", teamUser.Username)
-			return false, false, false, errors.New("you don't have permission to edit apps")
+			return VersionUpdate{}, errors.New("you don't have permission to edit apps")
 		}
 
 		// Set owner to the team user's admin for database operations
@@ -268,7 +269,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 	err = c.getMeta(ctx, metaCollection, "app_name", ctxQuery["app_name"].(string), &appMeta, owner)
 	if err != nil {
 		logrus.Debugf("Error finding app meta: %v", err)
-		return false, false, false, err
+		return VersionUpdate{}, err
 	}
 	logrus.Debugf("Found app meta with ID: %s", appMeta.ID.Hex())
 	logrus.Debugf("teamUserID: %+v, and primitive.NilObjectID: %+v", teamUser.ID, primitive.NilObjectID)
@@ -288,7 +289,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		}
 		if !hasAccess {
 			logrus.Debugf("Team user %s does not have access to app ID: %s", teamUser.Username, appID)
-			return false, false, false, errors.New("you don't have access to this app")
+			return VersionUpdate{}, errors.New("you don't have access to this app")
 		}
 		logrus.Debugf("Team user has access to app ID: %s", appID)
 	}
@@ -299,7 +300,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		err = c.getMeta(ctx, metaCollection, "channel_name", channelName, &channelMeta, owner)
 		if err != nil {
 			logrus.Debugf("Error finding channel meta: %v", err)
-			return false, false, false, err
+			return VersionUpdate{}, err
 		}
 		logrus.Debugf("Found channel meta with ID: %s", channelMeta.ID.Hex())
 
@@ -307,7 +308,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		if teamUser.ID != primitive.NilObjectID {
 			channelID := channelMeta.ID.Hex()
 			if err := checkEntityAccess(teamUser, channelID, teamUser.Permissions.Channels.Allowed, "channel"); err != nil {
-				return false, false, false, err
+				return VersionUpdate{}, err
 			}
 		}
 	}
@@ -318,7 +319,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		err = c.getMeta(ctx, metaCollection, "platform_name", platformName, &platformMeta, owner)
 		if err != nil {
 			logrus.Debugf("Error finding platform meta: %v", err)
-			return false, false, false, err
+			return VersionUpdate{}, err
 		}
 		logrus.Debugf("Found platform meta with ID: %s", platformMeta.ID.Hex())
 
@@ -326,7 +327,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		if teamUser.ID != primitive.NilObjectID {
 			platformID := platformMeta.ID.Hex()
 			if err := checkEntityAccess(teamUser, platformID, teamUser.Permissions.Platforms.Allowed, "platform"); err != nil {
-				return false, false, false, err
+				return VersionUpdate{}, err
 			}
 		}
 	}
@@ -337,7 +338,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		err = c.getMeta(ctx, metaCollection, "arch_id", archName, &archMeta, owner)
 		if err != nil {
 			logrus.Debugf("Error finding arch meta: %v", err)
-			return false, false, false, err
+			return VersionUpdate{}, err
 		}
 		logrus.Debugf("Found arch meta with ID: %s", archMeta.ID.Hex())
 
@@ -345,7 +346,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		if teamUser.ID != primitive.NilObjectID {
 			archID := archMeta.ID.Hex()
 			if err := checkEntityAccess(teamUser, archID, teamUser.Permissions.Archs.Allowed, "architecture"); err != nil {
-				return false, false, false, err
+				return VersionUpdate{}, err
 			}
 		}
 	}
@@ -366,7 +367,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		var appData model.SpecificApp
 		if err := existingDoc.Decode(&appData); err != nil {
 			logrus.Debugf("Error decoding existing document: %v", err)
-			return false, false, false, err
+			return VersionUpdate{}, err
 		}
 
 		isVelopack := false
@@ -383,7 +384,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		// channel is optional here; an omitted channel keeps the version's own, a different one is rejected.
 		if channelName, _ := ctxQuery["channel"].(string); channelName != "" && channelMeta.ID != appData.ChannelID {
 			logrus.Debugf("Channel ID mismatch: %s != %s", channelMeta.ID.Hex(), appData.ChannelID.Hex())
-			return false, false, false, errors.New("updating the channel is not allowed")
+			return VersionUpdate{}, errors.New("updating the channel is not allowed")
 		}
 
 		updateFields := bson.D{{Key: "updated_at", Value: time.Now()}}
@@ -413,7 +414,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 				seed, err := generateRolloutSeed()
 				if err != nil {
 					logrus.Errorf("Error generating rollout seed: %v", err)
-					return false, false, false, err
+					return VersionUpdate{}, err
 				}
 				updateFields = append(updateFields, bson.E{Key: "rollout_seed", Value: seed})
 			}
@@ -496,21 +497,43 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		}
 
 		logrus.Debugf("Updating document with fields: %+v", updateFields)
-		_, err = collection.UpdateOne(
+		// The document as it was before this update tells whether this call is the one
+		// that changed "published", even when concurrent requests update the same version.
+		var before struct {
+			Published bool `bson:"published"`
+		}
+		err = collection.FindOneAndUpdate(
 			ctx,
 			bson.D{{Key: "_id", Value: objID}},
 			bson.D{{Key: "$set", Value: updateFields}},
-		)
+			options.FindOneAndUpdate().SetReturnDocument(options.Before).SetProjection(bson.M{"published": 1}),
+		).Decode(&before)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			logrus.Debugf("Document %s was deleted before the update", objID.Hex())
+			return VersionUpdate{Updated: true, Velopack: isVelopack, Sparkle: isSparkle, AppID: appData.AppID}, nil
+		}
 		if err != nil {
 			logrus.Debugf("Error updating document: %v", err)
-			return false, false, false, err
+			return VersionUpdate{}, err
+		}
+
+		publishedAfter := before.Published
+		if publishParam, publishExists := ctxQuery["publish"]; publishExists {
+			publishedAfter = utils.GetBoolParam(publishParam)
 		}
 
 		logrus.Debugf("Document updated successfully")
-		return true, isVelopack, isSparkle, nil
+		return VersionUpdate{
+			Updated:         true,
+			Velopack:        isVelopack,
+			Sparkle:         isSparkle,
+			AppID:           appData.AppID,
+			PublishedBefore: before.Published,
+			PublishedAfter:  publishedAfter,
+		}, nil
 	} else {
 		logrus.Debugf("Document does not exist with app_id: %s, version: %s, owner: %s",
 			appMeta.ID.Hex(), ctxQuery["version"].(string), owner)
-		return false, false, false, errors.New("app with this parameters doesn't exist")
+		return VersionUpdate{}, errors.New("app with this parameters doesn't exist")
 	}
 }

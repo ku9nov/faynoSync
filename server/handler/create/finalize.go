@@ -4,9 +4,12 @@ import (
 	"context"
 	db "faynoSync/mongod"
 	"faynoSync/server/handler/info"
+	"faynoSync/server/model"
 	"faynoSync/server/utils"
 	"faynoSync/server/utils/updaters/sparkle"
 	"faynoSync/server/utils/updaters/velopack"
+	"faynoSync/server/webhooks"
+	"fmt"
 	"strings"
 	"time"
 
@@ -113,4 +116,35 @@ func NotifySlackForApp(repository db.AppRepository, appID primitive.ObjectID, ow
 			slackData.Critical,
 		)
 	}()
+}
+
+// EmitVersionEvent queues a webhook event describing the version as it is stored when the
+// event is built, read back like the Slack message is.
+func EmitVersionEvent(repository db.AppRepository, appID, versionID primitive.ObjectID, event, actor string) {
+	webhooks.Emit(appID, event, actor, func(ctx context.Context) (any, error) {
+		versions, err := repository.FetchAppByID(versionID, ctx)
+		if err != nil {
+			return nil, err
+		}
+		if len(versions) == 0 {
+			return nil, fmt.Errorf("version %s not found", versionID.Hex())
+		}
+		return webhooks.VersionEventData(versions[0], event), nil
+	})
+}
+
+func insertedPublishedVersion(results []interface{}) (model.SpecificApp, bool) {
+	if len(results) == 0 {
+		return model.SpecificApp{}, false
+	}
+	appData, ok := results[0].(model.SpecificApp)
+	return appData, ok && appData.Inserted && appData.Published
+}
+
+// emitPublishedOnInsert is deferred by the upload handlers: a version the first file created
+// as published is live even when a later file fails and the request answers with an error.
+func emitPublishedOnInsert(repository db.AppRepository, results []interface{}, actor string) {
+	if appData, ok := insertedPublishedVersion(results); ok {
+		EmitVersionEvent(repository, appData.AppID, appData.ID, webhooks.EventVersionPublished, actor)
+	}
 }

@@ -4,7 +4,11 @@ import (
 	"context"
 	"testing"
 
+	"faynoSync/server/model"
+
 	"github.com/spf13/viper"
+	"github.com/stretchr/testify/assert"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 )
 
 // Nothing that changed no published state and no feed may reach Mongo, Redis or
@@ -58,4 +62,25 @@ func TestExplicitPublishValue(t *testing.T) {
 			}
 		})
 	}
+}
+
+// To verify: In insertedPublishedVersion look at the last result instead of the first; a
+// version created by the first file is not reported once a later file appends to it.
+func TestInsertedPublishedVersion(t *testing.T) {
+	created := model.SpecificApp{ID: primitive.NewObjectID(), Inserted: true, Published: true}
+	appended := model.SpecificApp{ID: created.ID, Published: true}
+
+	_, ok := insertedPublishedVersion(nil)
+	assert.False(t, ok)
+
+	got, ok := insertedPublishedVersion([]interface{}{created, appended})
+	assert.True(t, ok)
+	assert.Equal(t, created.ID, got.ID)
+
+	_, ok = insertedPublishedVersion([]interface{}{appended})
+	assert.False(t, ok, "appending to an existing version publishes nothing")
+	_, ok = insertedPublishedVersion([]interface{}{model.SpecificApp{Inserted: true}})
+	assert.False(t, ok, "an unpublished upload publishes nothing")
+	_, ok = insertedPublishedVersion([]interface{}{"app with this name ... already exists"})
+	assert.False(t, ok)
 }

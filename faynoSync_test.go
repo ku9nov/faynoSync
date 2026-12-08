@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/hmac"
 	"crypto/md5"
 	"crypto/sha256"
 	"crypto/sha512"
@@ -31,6 +32,7 @@ import (
 	"faynoSync/server/model"
 	"faynoSync/server/utils"
 	"faynoSync/server/utils/storage"
+	"faynoSync/server/webhooks"
 
 	faynosync "github.com/ku9nov/faynosync-sdk-go"
 
@@ -57,6 +59,7 @@ var (
 	s3Endpoint    string
 	s3Bucket      string
 	redisClient   *redis.Client
+	stopWebhooks  context.CancelFunc
 )
 
 func TestMain(m *testing.M) {
@@ -188,6 +191,9 @@ func setup() {
 	}
 	appDB = mongod.NewAppRepository(&configDB, client)
 	mongoDatabase = client.Database(configDB.Database)
+	var webhooksCtx context.Context
+	webhooksCtx, stopWebhooks = context.WithCancel(context.Background())
+	webhooks.Start(webhooksCtx, mongoDatabase)
 	redisConfig := redisdb.RedisConfig{
 		Addr:     viper.GetString("REDIS_HOST") + ":" + viper.GetString("REDIS_PORT"),
 		Password: viper.GetString("REDIS_PASSWORD"),
@@ -225,6 +231,9 @@ func teardown() {
 		logrus.Errorf("Failed to remove admin users: %v", err)
 	}
 	logrus.Infoln("Successfully removed admin users.")
+	if stopWebhooks != nil {
+		stopWebhooks()
+	}
 	client.Disconnect(context.Background())
 	logrus.Infoln("MongoDB is disconnected.")
 	removeFile("testapp.dmg")
@@ -11697,6 +11706,712 @@ func TestReportGroupsCleanup(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(0), blobs, "blob metadata of %s must go with its groups", appIDHex)
 	}
+}
+
+// ---------------------------------------------------------------------------
+// Webhooks. The dispatcher started in setup() sends to httptest receivers on
+// loopback, so most tests allow private networks for their own duration.
+// ---------------------------------------------------------------------------
+
+const webhookWait = 15 * time.Second
+
+type webhookRequest struct {
+	path   string
+	header http.Header
+	body   []byte
+}
+
+type webhookReceiver struct {
+	*httptest.Server
+	requests chan webhookRequest
+}
+
+func newWebhookReceiver(t *testing.T, status int) *webhookReceiver {
+	t.Helper()
+	r := &webhookReceiver{requests: make(chan webhookRequest, 32)}
+	r.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		body, _ := io.ReadAll(req.Body)
+		r.requests <- webhookRequest{path: req.URL.Path, header: req.Header.Clone(), body: body}
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(r.Close)
+	return r
+}
+
+func (r *webhookReceiver) next(t *testing.T) webhookRequest {
+	t.Helper()
+	select {
+	case req := <-r.requests:
+		return req
+	case <-time.After(webhookWait):
+		t.Fatal("the webhook receiver got no request")
+		return webhookRequest{}
+	}
+}
+
+func (r *webhookReceiver) expectNone(t *testing.T, wait time.Duration) {
+	t.Helper()
+	select {
+	case req := <-r.requests:
+		t.Fatalf("unexpected webhook request %s: %s", req.header.Get("X-FaynoSync-Event"), req.body)
+	case <-time.After(wait):
+	}
+}
+
+func allowWebhookPrivateNetworks(t *testing.T, allow bool) {
+	t.Helper()
+	prev := viper.GetBool("WEBHOOKS_ALLOW_PRIVATE_NETWORKS")
+	viper.Set("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", allow)
+	t.Cleanup(func() { viper.Set("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", prev) })
+}
+
+func purgeAppWebhooks(appIDHex string) {
+	oid, err := primitive.ObjectIDFromHex(appIDHex)
+	if err != nil {
+		return
+	}
+	mongoDatabase.Collection("webhooks").DeleteMany(context.TODO(), bson.M{"app_id": oid})
+	mongoDatabase.Collection("webhook_deliveries").DeleteMany(context.TODO(), bson.M{"app_id": oid})
+}
+
+func webhookRouter() *gin.Engine {
+	router := gin.New()
+	h := handler.NewAppHandler(client, appDB, mongoDatabase, redisClient, viper.GetBool("PERFORMANCE_MODE"))
+	authorized := router.Group("/", utils.AuthMiddleware(mongoDatabase))
+	access := utils.CheckPermission(utils.PermissionEdit, utils.ResourceApps, mongoDatabase)
+	authorized.GET("/webhooks", access, h.ListWebhooks)
+	authorized.POST("/webhooks", access, h.CreateWebhook)
+	authorized.PATCH("/webhooks/:id", access, h.UpdateWebhook)
+	authorized.DELETE("/webhooks/:id", access, h.DeleteWebhook)
+	authorized.POST("/webhooks/:id/secret", access, h.RotateWebhookSecret)
+	authorized.POST("/webhooks/:id/test", access, h.TestWebhook)
+	authorized.GET("/webhooks/:id/deliveries", access, h.ListWebhookDeliveries)
+	authorized.POST("/apps/update", access, h.UpdateSpecificApp)
+	authorized.DELETE("/app/delete", utils.CheckPermission(utils.PermissionDelete, utils.ResourceApps, mongoDatabase), h.DeleteApp)
+	return router
+}
+
+func serveWebhookAPI(t *testing.T, token, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	var reader io.Reader
+	if body != "" {
+		reader = bytes.NewBufferString(body)
+	}
+	req, err := http.NewRequest(method, path, reader)
+	require.NoError(t, err)
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	w := httptest.NewRecorder()
+	webhookRouter().ServeHTTP(w, req)
+	return w
+}
+
+func webhookCreateBody(t *testing.T, appID, name, url, format string, events ...string) string {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{"app_id": appID, "name": name, "url": url, "format": format, "events": events})
+	require.NoError(t, err)
+	return string(body)
+}
+
+func createWebhook(t *testing.T, token, appID, name, url, format string, events ...string) (webhooks.WebhookView, string) {
+	t.Helper()
+	w := serveWebhookAPI(t, token, "POST", "/webhooks", webhookCreateBody(t, appID, name, url, format, events...))
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var resp struct {
+		Webhook webhooks.WebhookView `json:"webhook"`
+		Secret  string               `json:"secret"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	return resp.Webhook, resp.Secret
+}
+
+func listWebhooks(t *testing.T, token, appID string) []webhooks.WebhookView {
+	t.Helper()
+	w := serveWebhookAPI(t, token, "GET", "/webhooks?app_id="+appID, "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var resp struct {
+		Webhooks []webhooks.WebhookView `json:"webhooks"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	return resp.Webhooks
+}
+
+type webhookDeliveryPage struct {
+	Items []webhooks.DeliveryView `json:"items"`
+	Total int64                   `json:"total"`
+}
+
+func listWebhookDeliveries(t *testing.T, token, webhookID string) webhookDeliveryPage {
+	t.Helper()
+	w := serveWebhookAPI(t, token, "GET", "/webhooks/"+webhookID+"/deliveries", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var page webhookDeliveryPage
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+	return page
+}
+
+func webhookDeliveries(t *testing.T, webhookID string) []webhooks.Delivery {
+	t.Helper()
+	oid, err := primitive.ObjectIDFromHex(webhookID)
+	require.NoError(t, err)
+	cursor, err := mongoDatabase.Collection("webhook_deliveries").Find(context.TODO(), bson.M{"webhook_id": oid})
+	require.NoError(t, err)
+	var deliveries []webhooks.Delivery
+	require.NoError(t, cursor.All(context.TODO(), &deliveries))
+	return deliveries
+}
+
+func waitForWebhookDelivery(t *testing.T, webhookID string, match func(webhooks.Delivery) bool) webhooks.Delivery {
+	t.Helper()
+	var found webhooks.Delivery
+	require.Eventually(t, func() bool {
+		for _, delivery := range webhookDeliveries(t, webhookID) {
+			if match(delivery) {
+				found = delivery
+				return true
+			}
+		}
+		return false
+	}, webhookWait, 100*time.Millisecond)
+	return found
+}
+
+type webhookEnvelope struct {
+	PayloadVersion int             `json:"payload_version"`
+	DeliveryID     string          `json:"delivery_id"`
+	Event          string          `json:"event"`
+	OccurredAt     time.Time       `json:"occurred_at"`
+	App            webhooks.AppRef `json:"app"`
+	Actor          *string         `json:"actor"`
+	Data           json.RawMessage `json:"data"`
+}
+
+func decodeWebhookEnvelope(t *testing.T, body []byte, data any) webhookEnvelope {
+	t.Helper()
+	var envelope webhookEnvelope
+	require.NoError(t, json.Unmarshal(body, &envelope), string(body))
+	if data != nil {
+		require.NoError(t, json.Unmarshal(envelope.Data, data), string(envelope.Data))
+	}
+	return envelope
+}
+
+// Computed here rather than with webhooks.Sign, so the test checks the documented scheme.
+func assertWebhookSignature(t *testing.T, req webhookRequest, secret string) {
+	t.Helper()
+	timestamp := req.header.Get("X-FaynoSync-Timestamp")
+	require.NotEmpty(t, timestamp)
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(timestamp + "." + string(req.body)))
+	assert.Equal(t, "sha256="+hex.EncodeToString(mac.Sum(nil)), req.header.Get("X-FaynoSync-Signature"))
+}
+
+func setVersionPublished(t *testing.T, versionID, appName, version string, publish bool) {
+	t.Helper()
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	dataPart, err := writer.CreateFormField("data")
+	require.NoError(t, err)
+	payload := fmt.Sprintf(`{"id": "%s", "app_name": "%s", "version": "%s", "channel": "stable", "publish": %t, "critical": false, "platform": "universalPlatform", "arch": "universalArch"}`, versionID, appName, version, publish)
+	_, err = dataPart.Write([]byte(payload))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	req, err := http.NewRequest("POST", "/apps/update", body)
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.Header.Set("Authorization", "Bearer "+authToken)
+	w := httptest.NewRecorder()
+	webhookRouter().ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+}
+
+func TestWebhooksVersionLifecycle(t *testing.T) {
+	allowWebhookPrivateNetworks(t, true)
+	const appName = "webhookapp"
+	appID := createReportEnabledApp(t, authToken, appName)
+	t.Cleanup(func() { purgeAppWebhooks(appID) })
+
+	generic := newWebhookReceiver(t, http.StatusOK)
+	discord := newWebhookReceiver(t, http.StatusNoContent)
+
+	hook, secret := createWebhook(t, authToken, appID, "ci", generic.URL+"/hooks/faynosync", "generic",
+		"version.deleted", "version.published", "version.unpublished", "version.published")
+	require.True(t, strings.HasPrefix(secret, "whsec_"), secret)
+	assert.Equal(t, secret[:14], hook.SecretPrefix)
+	assert.Equal(t, []string{"version.published", "version.unpublished", "version.deleted"}, hook.Events, "events are deduplicated in canonical order")
+	assert.Equal(t, generic.URL+"/hooks/faynosync", hook.URL, "generic URLs are shown in full")
+	assert.True(t, hook.Enabled)
+	assert.Equal(t, "admin", hook.CreatedBy)
+	assert.Equal(t, appID, hook.AppID)
+
+	chat, chatSecret := createWebhook(t, authToken, appID, "releases", discord.URL+"/api/webhooks/123/token-value", "discord", "version.published")
+	assert.Empty(t, chatSecret, "only generic webhooks have a secret")
+	assert.Empty(t, chat.SecretPrefix)
+	assert.Equal(t, discord.URL+"/api/webhooks/123/***", chat.URL, "the token part of chat webhook URLs is masked")
+
+	t.Run("list never returns secrets or chat tokens", func(t *testing.T) {
+		w := serveWebhookAPI(t, authToken, "GET", "/webhooks?app_id="+appID, "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.NotContains(t, w.Body.String(), secret)
+		assert.NotContains(t, w.Body.String(), "token-value")
+		assert.Len(t, listWebhooks(t, authToken, appID), 2)
+	})
+
+	t.Run("validation", func(t *testing.T) {
+		cases := map[string]string{
+			"invalid app id":   webhookCreateBody(t, "not-an-id", "n", "https://example.com/h", "generic", "version.published"),
+			"unknown format":   webhookCreateBody(t, appID, "n", "https://example.com/h", "teams", "version.published"),
+			"unknown event":    webhookCreateBody(t, appID, "n", "https://example.com/h", "generic", "version.created"),
+			"ping event":       webhookCreateBody(t, appID, "n", "https://example.com/h", "generic", "ping"),
+			"no events":        webhookCreateBody(t, appID, "n", "https://example.com/h", "generic"),
+			"blank name":       webhookCreateBody(t, appID, "  ", "https://example.com/h", "generic", "version.published"),
+			"ftp url":          webhookCreateBody(t, appID, "n", "ftp://example.com/h", "generic", "version.published"),
+			"credentials":      webhookCreateBody(t, appID, "n", "https://user:pass@example.com/h", "generic", "version.published"),
+			"link-local":       webhookCreateBody(t, appID, "n", "http://169.254.169.254/latest/meta-data", "generic", "version.published"),
+			"ipv4-mapped link": webhookCreateBody(t, appID, "n", "http://[::ffff:169.254.169.254]/", "generic", "version.published"),
+		}
+		for name, body := range cases {
+			t.Run(name, func(t *testing.T) {
+				w := serveWebhookAPI(t, authToken, "POST", "/webhooks", body)
+				assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			})
+		}
+		assert.Len(t, listWebhooks(t, authToken, appID), 2, "rejected webhooks are not stored")
+	})
+
+	t.Run("another tenant cannot see or touch them", func(t *testing.T) {
+		w := serveWebhookAPI(t, authTokenSecondUser, "GET", "/webhooks?app_id="+appID, "")
+		assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+		w = serveWebhookAPI(t, authTokenSecondUser, "POST", "/webhooks", webhookCreateBody(t, appID, "n", "https://example.com/h", "generic", "version.published"))
+		assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+
+		requests := []struct{ method, path, body string }{
+			{"PATCH", "/webhooks/" + hook.ID, `{"enabled": false}`},
+			{"DELETE", "/webhooks/" + hook.ID, ""},
+			{"POST", "/webhooks/" + hook.ID + "/secret", ""},
+			{"POST", "/webhooks/" + hook.ID + "/test", ""},
+			{"GET", "/webhooks/" + hook.ID + "/deliveries", ""},
+		}
+		for _, r := range requests {
+			w := serveWebhookAPI(t, authTokenSecondUser, r.method, r.path, r.body)
+			assert.Equal(t, http.StatusNotFound, w.Code, "%s %s: %s", r.method, r.path, w.Body.String())
+			assert.JSONEq(t, `{"error":"webhook not found"}`, w.Body.String())
+		}
+		generic.expectNone(t, 200*time.Millisecond)
+	})
+
+	versionID := uploadVersionToChannelAsAdminPublished(t, appName, "1.0.0", "stable", true)
+
+	t.Run("upload of a published version", func(t *testing.T) {
+		published := generic.next(t)
+		assert.Equal(t, "/hooks/faynosync", published.path)
+		assert.Equal(t, "application/json", published.header.Get("Content-Type"))
+		assert.Equal(t, "version.published", published.header.Get("X-FaynoSync-Event"))
+		assertWebhookSignature(t, published, secret)
+
+		var data webhooks.VersionData
+		envelope := decodeWebhookEnvelope(t, published.body, &data)
+		assert.Equal(t, 1, envelope.PayloadVersion)
+		assert.Equal(t, published.header.Get("X-FaynoSync-Delivery"), envelope.DeliveryID)
+		assert.Equal(t, "version.published", envelope.Event)
+		assert.Equal(t, webhooks.AppRef{ID: appID, Name: appName}, envelope.App)
+		require.NotNil(t, envelope.Actor)
+		assert.Equal(t, "admin", *envelope.Actor)
+		assert.Equal(t, versionID, data.Version.ID)
+		assert.Equal(t, "1.0.0", data.Version.Version)
+		assert.Equal(t, "stable", data.Version.Channel)
+		assert.True(t, data.Version.Published)
+		assert.Equal(t, 100, data.Version.RolloutPercent)
+		require.Len(t, data.Version.Artifacts, 1)
+		assert.Equal(t, "universalPlatform", data.Version.Artifacts[0].Platform)
+		assert.Equal(t, "universalArch", data.Version.Artifacts[0].Arch)
+		assert.NotEmpty(t, data.Version.Artifacts[0].Link)
+
+		message := discord.next(t)
+		assert.Equal(t, "/api/webhooks/123/token-value", message.path)
+		assert.Empty(t, message.header.Get("X-FaynoSync-Signature"))
+		var discordBody struct {
+			AllowedMentions struct {
+				Parse []string `json:"parse"`
+			} `json:"allowed_mentions"`
+			Embeds []struct {
+				Title string `json:"title"`
+			} `json:"embeds"`
+		}
+		require.NoError(t, json.Unmarshal(message.body, &discordBody), string(message.body))
+		assert.NotNil(t, discordBody.AllowedMentions.Parse)
+		assert.Empty(t, discordBody.AllowedMentions.Parse, "mentions are never parsed")
+		require.Len(t, discordBody.Embeds, 1)
+		assert.Equal(t, appName+" 1.0.0 published (stable)", discordBody.Embeds[0].Title)
+
+		waitForWebhookDelivery(t, hook.ID, func(d webhooks.Delivery) bool { return d.Status == webhooks.StatusSucceeded })
+		page := listWebhookDeliveries(t, authToken, hook.ID)
+		require.Equal(t, int64(1), page.Total)
+		item := page.Items[0]
+		assert.Equal(t, envelope.DeliveryID, item.ID)
+		assert.Equal(t, "version.published", item.Event)
+		assert.Equal(t, webhooks.StatusSucceeded, item.Status)
+		assert.Equal(t, 1, item.Attempts)
+		assert.Nil(t, item.NextAttemptAt)
+		assert.NotNil(t, item.FinishedAt)
+		require.Len(t, item.AttemptLog, 1)
+		assert.Equal(t, http.StatusOK, item.AttemptLog[0].StatusCode)
+		assert.JSONEq(t, string(published.body), string(item.Payload))
+
+		require.Eventually(t, func() bool {
+			for _, h := range listWebhooks(t, authToken, appID) {
+				if h.ID == chat.ID {
+					return h.LastDelivery != nil && h.LastDelivery.Status == webhooks.StatusSucceeded && h.LastDelivery.StatusCode == http.StatusNoContent
+				}
+			}
+			return false
+		}, webhookWait, 100*time.Millisecond, "last_delivery of the discord webhook")
+	})
+
+	t.Run("unpublish emits once", func(t *testing.T) {
+		setVersionPublished(t, versionID, appName, "1.0.0", false)
+		unpublished := generic.next(t)
+		assert.Equal(t, "version.unpublished", unpublished.header.Get("X-FaynoSync-Event"))
+		assertWebhookSignature(t, unpublished, secret)
+		var data webhooks.VersionData
+		decodeWebhookEnvelope(t, unpublished.body, &data)
+		assert.Equal(t, versionID, data.Version.ID)
+		assert.False(t, data.Version.Published)
+
+		// Already unpublished: no transition, no event.
+		setVersionPublished(t, versionID, appName, "1.0.0", false)
+		generic.expectNone(t, time.Second)
+	})
+
+	t.Run("delete", func(t *testing.T) {
+		w := serveDeleteVersion(t, authToken, versionID)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		deleted := generic.next(t)
+		assert.Equal(t, "version.deleted", deleted.header.Get("X-FaynoSync-Event"))
+		var data webhooks.VersionData
+		envelope := decodeWebhookEnvelope(t, deleted.body, &data)
+		require.NotNil(t, envelope.Actor)
+		assert.Equal(t, "admin", *envelope.Actor)
+		assert.Equal(t, "1.0.0", data.Version.Version)
+		assert.Equal(t, "stable", data.Version.Channel)
+
+		require.Eventually(t, func() bool {
+			return listWebhookDeliveries(t, authToken, hook.ID).Total == 3
+		}, webhookWait, 100*time.Millisecond)
+		assert.Equal(t, int64(1), listWebhookDeliveries(t, authToken, chat.ID).Total, "the discord webhook only wants version.published")
+		discord.expectNone(t, 200*time.Millisecond)
+	})
+
+	t.Run("update", func(t *testing.T) {
+		w := serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+chat.ID, `{"enabled": false, "name": "releases (paused)", "format": "discord"}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			Webhook webhooks.WebhookView `json:"webhook"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.False(t, resp.Webhook.Enabled)
+		assert.Equal(t, "releases (paused)", resp.Webhook.Name)
+		assert.Equal(t, chat.URL, resp.Webhook.URL)
+
+		invalid := map[string]string{
+			`{"format": "slack"}`:                "format cannot be changed; create a new webhook instead",
+			`{}`:                                 "nothing to update",
+			`{"events": []}`:                     "",
+			`{"name": ""}`:                       "",
+			`{"url": "http://169.254.169.254/"}`: "",
+		}
+		for body, message := range invalid {
+			w := serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+chat.ID, body)
+			assert.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", body, w.Body.String())
+			if message != "" {
+				assert.JSONEq(t, fmt.Sprintf(`{"error":%q}`, message), w.Body.String())
+			}
+		}
+
+		w = serveWebhookAPI(t, authToken, "PATCH", "/webhooks/"+primitive.NewObjectID().Hex(), `{"enabled": true}`)
+		assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+		w = serveWebhookAPI(t, authToken, "PATCH", "/webhooks/not-an-id", `{"enabled": true}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	})
+
+	t.Run("rotate secret", func(t *testing.T) {
+		w := serveWebhookAPI(t, authToken, "POST", "/webhooks/"+hook.ID+"/secret", "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			Webhook webhooks.WebhookView `json:"webhook"`
+			Secret  string               `json:"secret"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		require.True(t, strings.HasPrefix(resp.Secret, "whsec_"))
+		assert.NotEqual(t, secret, resp.Secret)
+		assert.Equal(t, resp.Secret[:14], resp.Webhook.SecretPrefix)
+		secret = resp.Secret
+
+		w = serveWebhookAPI(t, authToken, "POST", "/webhooks/"+chat.ID+"/secret", "")
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	})
+
+	t.Run("send test", func(t *testing.T) {
+		w := serveWebhookAPI(t, authToken, "POST", "/webhooks/"+hook.ID+"/test", "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var resp struct {
+			Delivery webhooks.DeliveryView `json:"delivery"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		assert.Equal(t, "ping", resp.Delivery.Event)
+		assert.Equal(t, webhooks.StatusSucceeded, resp.Delivery.Status)
+		assert.Equal(t, 1, resp.Delivery.Attempts)
+		require.Len(t, resp.Delivery.AttemptLog, 1)
+		assert.Equal(t, http.StatusOK, resp.Delivery.AttemptLog[0].StatusCode)
+
+		ping := generic.next(t)
+		assert.Equal(t, "ping", ping.header.Get("X-FaynoSync-Event"))
+		assertWebhookSignature(t, ping, secret)
+		envelope := decodeWebhookEnvelope(t, ping.body, nil)
+		assert.Equal(t, resp.Delivery.ID, envelope.DeliveryID)
+		assert.Equal(t, appName, envelope.App.Name)
+
+		assert.Equal(t, int64(4), listWebhookDeliveries(t, authToken, hook.ID).Total, "test deliveries are logged too")
+	})
+
+	t.Run("delivery log filters and paging", func(t *testing.T) {
+		w := serveWebhookAPI(t, authToken, "GET", "/webhooks/"+hook.ID+"/deliveries?status=failed", "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var page webhookDeliveryPage
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+		assert.Equal(t, int64(0), page.Total)
+
+		w = serveWebhookAPI(t, authToken, "GET", "/webhooks/"+hook.ID+"/deliveries?limit=1&page=2", "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &page))
+		assert.Equal(t, int64(4), page.Total)
+		require.Len(t, page.Items, 1)
+		assert.Equal(t, "version.deleted", page.Items[0].Event, "newest first")
+
+		for _, query := range []string{"status=retrying", "page=0", "limit=abc"} {
+			w := serveWebhookAPI(t, authToken, "GET", "/webhooks/"+hook.ID+"/deliveries?"+query, "")
+			assert.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", query, w.Body.String())
+		}
+	})
+
+	t.Run("delete removes the delivery log", func(t *testing.T) {
+		w := serveWebhookAPI(t, authToken, "DELETE", "/webhooks/"+hook.ID, "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.JSONEq(t, `{"deleted":true}`, w.Body.String())
+
+		w = serveWebhookAPI(t, authToken, "GET", "/webhooks/"+hook.ID+"/deliveries", "")
+		assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+		assert.Empty(t, webhookDeliveries(t, hook.ID))
+		assert.Len(t, listWebhooks(t, authToken, appID), 1)
+	})
+}
+
+func TestWebhooksLimitPerApp(t *testing.T) {
+	allowWebhookPrivateNetworks(t, true)
+	appID := createReportEnabledApp(t, authToken, "webhooklimitapp")
+	t.Cleanup(func() { purgeAppWebhooks(appID) })
+
+	for i := 0; i < webhooks.MaxWebhooksPerApp; i++ {
+		createWebhook(t, authToken, appID, fmt.Sprintf("hook %d", i), "https://example.com/h", "slack", "version.published")
+	}
+	w := serveWebhookAPI(t, authToken, "POST", "/webhooks", webhookCreateBody(t, appID, "one too many", "https://example.com/h", "slack", "version.published"))
+	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	assert.Len(t, listWebhooks(t, authToken, appID), webhooks.MaxWebhooksPerApp)
+}
+
+// The team user has apps.edit with testapp and teamapp in the allowed list at this point.
+func TestWebhooksTeamUserAccess(t *testing.T) {
+	allowWebhookPrivateNetworks(t, true)
+	receiver := newWebhookReceiver(t, http.StatusOK)
+
+	hook, _ := createWebhook(t, teamUserToken, idTeamApp, "team alerts", receiver.URL+"/services/T000/B000/XXXX", "slack", "report_group.created")
+	t.Cleanup(func() { serveWebhookAPI(t, authToken, "DELETE", "/webhooks/"+hook.ID, "") })
+	assert.Equal(t, "teamuser1", hook.CreatedBy)
+	assert.Equal(t, receiver.URL+"/services/T000/B000/***", hook.URL)
+
+	oid, err := primitive.ObjectIDFromHex(hook.ID)
+	require.NoError(t, err)
+	var stored webhooks.Webhook
+	require.NoError(t, mongoDatabase.Collection("webhooks").FindOne(context.TODO(), bson.M{"_id": oid}).Decode(&stored))
+	assert.Equal(t, "admin", stored.Owner, "a team user's webhook belongs to their admin")
+
+	found := false
+	for _, h := range listWebhooks(t, authToken, idTeamApp) {
+		found = found || h.ID == hook.ID
+	}
+	assert.True(t, found, "the admin sees the team user's webhook")
+
+	w := serveWebhookAPI(t, teamUserToken, "POST", "/webhooks/"+hook.ID+"/test", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	message := receiver.next(t)
+	var slackBody struct {
+		Text   string           `json:"text"`
+		Blocks []map[string]any `json:"blocks"`
+	}
+	require.NoError(t, json.Unmarshal(message.body, &slackBody), string(message.body))
+	assert.Equal(t, "teamapp: test delivery", slackBody.Text)
+	assert.NotEmpty(t, slackBody.Blocks)
+
+	t.Run("app outside the allowed list", func(t *testing.T) {
+		w := serveWebhookAPI(t, teamUserToken, "POST", "/webhooks", webhookCreateBody(t, idPublicTestappApp, "n", "https://example.com/h", "generic", "version.published"))
+		assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+		w = serveWebhookAPI(t, teamUserToken, "GET", "/webhooks?app_id="+idPublicTestappApp, "")
+		assert.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
+
+		adminHook, _ := createWebhook(t, authToken, idPublicTestappApp, "admin only", "https://example.com/h", "generic", "version.published")
+		t.Cleanup(func() { serveWebhookAPI(t, authToken, "DELETE", "/webhooks/"+adminHook.ID, "") })
+		for _, r := range []struct{ method, path, body string }{
+			{"PATCH", "/webhooks/" + adminHook.ID, `{"enabled": false}`},
+			{"DELETE", "/webhooks/" + adminHook.ID, ""},
+			{"POST", "/webhooks/" + adminHook.ID + "/secret", ""},
+			{"GET", "/webhooks/" + adminHook.ID + "/deliveries", ""},
+		} {
+			w := serveWebhookAPI(t, teamUserToken, r.method, r.path, r.body)
+			assert.Equal(t, http.StatusForbidden, w.Code, "%s %s: %s", r.method, r.path, w.Body.String())
+		}
+	})
+}
+
+func TestWebhooksPrivateNetworksBlockedByDefault(t *testing.T) {
+	allowWebhookPrivateNetworks(t, false)
+	appID := createReportEnabledApp(t, authToken, "webhookssrfapp")
+	t.Cleanup(func() { purgeAppWebhooks(appID) })
+	receiver := newWebhookReceiver(t, http.StatusOK)
+
+	for _, target := range []string{receiver.URL, "http://localhost:8080/h", "http://10.0.0.1/h", "http://[::1]/h", "http://[fd00::1]/h"} {
+		w := serveWebhookAPI(t, authToken, "POST", "/webhooks", webhookCreateBody(t, appID, "n", target, "generic", "version.published"))
+		assert.Equal(t, http.StatusBadRequest, w.Code, "%s: %s", target, w.Body.String())
+	}
+
+	// A webhook saved while the option was on is refused at connect time once it is off.
+	viper.Set("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", true)
+	hook, _ := createWebhook(t, authToken, appID, "local", receiver.URL, "generic", "version.published")
+	viper.Set("WEBHOOKS_ALLOW_PRIVATE_NETWORKS", false)
+
+	w := serveWebhookAPI(t, authToken, "POST", "/webhooks/"+hook.ID+"/test", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var resp struct {
+		Delivery webhooks.DeliveryView `json:"delivery"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, webhooks.StatusFailed, resp.Delivery.Status)
+	require.Len(t, resp.Delivery.AttemptLog, 1)
+	assert.Zero(t, resp.Delivery.AttemptLog[0].StatusCode)
+	assert.Contains(t, resp.Delivery.AttemptLog[0].Error, "destination address is not allowed")
+	receiver.expectNone(t, 200*time.Millisecond)
+}
+
+func TestWebhooksRetryAfterServerError(t *testing.T) {
+	allowWebhookPrivateNetworks(t, true)
+	const appName = "webhookretryapp"
+	appID := createReportEnabledApp(t, authToken, appName)
+	t.Cleanup(func() { purgeAppWebhooks(appID) })
+	receiver := newWebhookReceiver(t, http.StatusServiceUnavailable)
+
+	hook, _ := createWebhook(t, authToken, appID, "flaky", receiver.URL, "generic", "version.published")
+	versionID := uploadVersionToChannelAsAdminPublished(t, appName, "1.0.0", "stable", true)
+	t.Cleanup(func() { serveDeleteVersion(t, authToken, versionID) })
+
+	first := receiver.next(t)
+	delivery := waitForWebhookDelivery(t, hook.ID, func(d webhooks.Delivery) bool {
+		return d.Status == webhooks.StatusPending && d.Attempts == 1
+	})
+	assert.Equal(t, first.header.Get("X-FaynoSync-Delivery"), delivery.ID.Hex())
+	require.Len(t, delivery.AttemptLog, 1)
+	assert.Equal(t, http.StatusServiceUnavailable, delivery.AttemptLog[0].StatusCode)
+	assert.Nil(t, delivery.LeaseUntil)
+	assert.Nil(t, delivery.FinishedAt)
+	require.NotNil(t, delivery.NextAttemptAt)
+	wait := time.Until(*delivery.NextAttemptAt)
+	assert.True(t, wait > 20*time.Second && wait <= 33*time.Second, "next attempt in ~30s, got %s", wait)
+
+	require.Eventually(t, func() bool {
+		hooks := listWebhooks(t, authToken, appID)
+		return len(hooks) == 1 && hooks[0].LastDelivery != nil && hooks[0].LastDelivery.Status == "retrying"
+	}, webhookWait, 100*time.Millisecond)
+
+	page := listWebhookDeliveries(t, authToken, hook.ID)
+	require.Len(t, page.Items, 1)
+	assert.Equal(t, webhooks.StatusPending, page.Items[0].Status)
+	assert.NotNil(t, page.Items[0].NextAttemptAt)
+	receiver.expectNone(t, time.Second)
+}
+
+func TestWebhooksReportGroupEvents(t *testing.T) {
+	allowWebhookPrivateNetworks(t, true)
+	flushReportRateLimits(t)
+	const appName = "webhookreportapp"
+	appID := createReportEnabledApp(t, authToken, appName)
+	t.Cleanup(func() { purgeAppWebhooks(appID) })
+	receiver := newWebhookReceiver(t, http.StatusOK)
+
+	hook, secret := createWebhook(t, authToken, appID, "crashes", receiver.URL, "generic", "report_group.reopened", "report_group.created")
+	key := reportKeyForApp(t, appID)
+	reason := "webhook_crash"
+	hash := computeReportGroupHash(appName, rpVersion, rpChannel, rpPlatform, rpArch, rpType, reason)
+	body := reportBody(appName, rpVersion, rpChannel, rpPlatform, rpArch, rpType, reason)
+
+	require.Equal(t, http.StatusAccepted, ingestWithKey(key, "dev-webhook-1", body).Code)
+	created := receiver.next(t)
+	assert.Equal(t, "report_group.created", created.header.Get("X-FaynoSync-Event"))
+	assertWebhookSignature(t, created, secret)
+	var data webhooks.ReportGroupData
+	envelope := decodeWebhookEnvelope(t, created.body, &data)
+	assert.Nil(t, envelope.Actor, "reports come from devices, not users")
+	assert.Equal(t, webhooks.AppRef{ID: appID, Name: appName}, envelope.App)
+	assert.Equal(t, hash, data.ReportGroup.GroupHash)
+	assert.Equal(t, "open", data.ReportGroup.Status)
+	assert.Equal(t, int64(1), data.ReportGroup.Count)
+	assert.Equal(t, rpType, data.ReportGroup.Event.Type)
+	assert.Equal(t, reason, data.ReportGroup.Event.Reason)
+	assert.Equal(t, rpVersion, data.ReportGroup.Application.Version)
+	assert.Equal(t, rpChannel, data.ReportGroup.Application.Channel)
+	assert.Equal(t, rpPlatform, data.ReportGroup.System.Platform)
+	assert.Equal(t, rpArch, data.ReportGroup.System.Arch)
+
+	// Another event in an open group is counted, not announced.
+	require.Equal(t, http.StatusAccepted, ingestWithKey(key, "dev-webhook-2", body).Code)
+	receiver.expectNone(t, time.Second)
+
+	require.Equal(t, http.StatusOK, serveUpdateReportGroup(authToken, hash, `{"status":"resolved"}`).Code)
+	require.Equal(t, http.StatusAccepted, ingestWithKey(key, "dev-webhook-3", body).Code)
+	reopened := receiver.next(t)
+	assert.Equal(t, "report_group.reopened", reopened.header.Get("X-FaynoSync-Event"))
+	data = webhooks.ReportGroupData{}
+	decodeWebhookEnvelope(t, reopened.body, &data)
+	assert.Equal(t, hash, data.ReportGroup.GroupHash)
+	assert.Equal(t, "open", data.ReportGroup.Status)
+	assert.Equal(t, int64(3), data.ReportGroup.Count)
+
+	// A reopened group is open again: the next event is counted only.
+	require.Equal(t, http.StatusAccepted, ingestWithKey(key, "dev-webhook-4", body).Code)
+	receiver.expectNone(t, time.Second)
+	assert.Len(t, webhookDeliveries(t, hook.ID), 2)
+}
+
+func TestWebhooksRemovedWithApp(t *testing.T) {
+	allowWebhookPrivateNetworks(t, true)
+	appID := createReportEnabledApp(t, authToken, "webhookgoneapp")
+	t.Cleanup(func() { purgeAppWebhooks(appID) })
+	receiver := newWebhookReceiver(t, http.StatusOK)
+
+	hook, _ := createWebhook(t, authToken, appID, "gone", receiver.URL, "generic", "version.published")
+	require.Equal(t, http.StatusOK, serveWebhookAPI(t, authToken, "POST", "/webhooks/"+hook.ID+"/test", "").Code)
+	receiver.next(t)
+	require.Len(t, webhookDeliveries(t, hook.ID), 1)
+
+	w := serveWebhookAPI(t, authToken, "DELETE", "/app/delete?id="+appID, "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	oid, err := primitive.ObjectIDFromHex(appID)
+	require.NoError(t, err)
+	hooks, err := mongoDatabase.Collection("webhooks").CountDocuments(context.TODO(), bson.M{"app_id": oid})
+	require.NoError(t, err)
+	assert.Zero(t, hooks)
+	assert.Empty(t, webhookDeliveries(t, hook.ID))
 }
 
 func TestRegenerateReportKeyTeamUser(t *testing.T) {

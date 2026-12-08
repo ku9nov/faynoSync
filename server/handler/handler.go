@@ -13,6 +13,7 @@ import (
 	"faynoSync/server/handler/team"
 	"faynoSync/server/handler/token"
 	"faynoSync/server/handler/update"
+	"faynoSync/server/handler/webhook"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -74,6 +75,13 @@ type AppHandler interface {
 	ListReportGroupBlobs(*gin.Context)
 	UpdateReportGroup(*gin.Context)
 	DeleteReportGroup(*gin.Context)
+	ListWebhooks(*gin.Context)
+	CreateWebhook(*gin.Context)
+	UpdateWebhook(*gin.Context)
+	DeleteWebhook(*gin.Context)
+	RotateWebhookSecret(*gin.Context)
+	TestWebhook(*gin.Context)
+	ListWebhookDeliveries(*gin.Context)
 }
 
 type appHandler struct {
@@ -375,4 +383,32 @@ func (ch *appHandler) reloadTelemetryAllowList(parent context.Context, reason st
 		return
 	}
 	logrus.Infof("Telemetry allow-list reloaded after %s", reason)
+}
+
+func (ch *appHandler) ListWebhooks(c *gin.Context) {
+	webhook.List(c, ch.repository, ch.database)
+}
+
+func (ch *appHandler) CreateWebhook(c *gin.Context) {
+	webhook.Create(c, ch.repository, ch.database)
+}
+
+func (ch *appHandler) UpdateWebhook(c *gin.Context) {
+	webhook.Update(c, ch.repository, ch.database)
+}
+
+func (ch *appHandler) DeleteWebhook(c *gin.Context) {
+	webhook.Delete(c, ch.repository, ch.database)
+}
+
+func (ch *appHandler) RotateWebhookSecret(c *gin.Context) {
+	webhook.RotateSecret(c, ch.repository, ch.database)
+}
+
+func (ch *appHandler) TestWebhook(c *gin.Context) {
+	webhook.Test(c, ch.repository, ch.database)
+}
+
+func (ch *appHandler) ListWebhookDeliveries(c *gin.Context) {
+	webhook.ListDeliveries(c, ch.repository, ch.database)
 }

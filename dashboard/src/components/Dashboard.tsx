@@ -24,6 +24,7 @@ import { useAppDataQuery } from '@/hooks/use-query/useAppDataQuery';
 import { AppLogo } from '@/components/common/AppLogo';
 import { Dropdown } from '@/components/common/Dropdown';
 import { DownloadTokensSection } from '@/components/DownloadTokensSection';
+import { WebhooksSection } from '@/components/WebhooksSection';
 import '@/styles/cards.css';
 
 import {
@@ -758,6 +759,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {appData?.Private && appData.ID && (
           <DownloadTokensSection appId={appData.ID} downloadMode={appData.DownloadMode} formatDate={formatDate} />
         )}
+
+        {appData?.ID && <WebhooksSection appId={appData.ID} formatDate={formatDate} />}
 
         {/* Filters Section */}
         <div className="mb-6">

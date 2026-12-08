@@ -362,6 +362,7 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 		extensions = append(extensions, ext)
 	}
 	var results []interface{}
+	defer func() { emitPublishedOnInsert(repository, results, uploadRequest.Username) }()
 	for i, link := range links {
 		// Add hashes and length to ctxQueryMap for this specific file
 		fileCtxQuery := make(map[string]interface{})
