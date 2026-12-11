@@ -9,6 +9,7 @@ import (
 	"io"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -258,16 +259,13 @@ func (s *service) deliverMessage(ctx context.Context, m messenger, hook *Webhook
 		return err
 	}
 
+	// The state outlives the version until its TTL: an event queued before the deletion and
+	// delivered after it edits the deleted card instead of posting another one.
 	stateKey := buildMessageStateKey(hook.ID, versionID)
 	if envelope.Event == EventVersionUpdated {
-		err = updateMessageIfExists(ctx, s.rdb, m, stateKey, render)
-	} else {
-		err = upsertMessage(ctx, s.rdb, m, stateKey, render, getMessageTTL())
+		return updateMessageIfExists(ctx, s.rdb, m, stateKey, render)
 	}
-	if err != nil || !deleted {
-		return err
-	}
-	return dropMessageState(ctx, s.rdb, stateKey)
+	return upsertMessage(ctx, s.rdb, m, stateKey, render, getMessageTTL())
 }
 
 type attemptResult struct {
@@ -293,7 +291,7 @@ func attempt(ctx context.Context, client *http.Client, hook *Webhook, delivery *
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hook.URL, bytes.NewReader(body))
 	if err != nil {
-		return fail(fmt.Errorf("%w: %v", ErrInvalidURL, err), false)
+		return fail(fmt.Errorf("%w: %v", ErrInvalidURL, redactURL(err)), false)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent)
@@ -309,7 +307,7 @@ func attempt(ctx context.Context, client *http.Client, hook *Webhook, delivery *
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return fail(err, !errors.Is(err, ErrBlockedAddress))
+		return fail(redactURL(err), !errors.Is(err, ErrBlockedAddress))
 	}
 	defer resp.Body.Close()
 
@@ -330,6 +328,21 @@ func attempt(ctx context.Context, client *http.Client, hook *Webhook, delivery *
 	}
 	result.retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
 	return result
+}
+
+// redactURL keeps only the scheme and host of the URL a transport error names: the attempt
+// log and the server log store the error in clear text, and a Discord token sits in the path.
+func redactURL(err error) error {
+	urlErr, ok := err.(*url.Error)
+	if !ok {
+		return err
+	}
+	redacted := *urlErr
+	redacted.URL = ""
+	if parsed, parseErr := url.Parse(urlErr.URL); parseErr == nil {
+		redacted.URL = (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host}).String()
+	}
+	return &redacted
 }
 
 func classifyStatus(status int) (success, retryable bool) {

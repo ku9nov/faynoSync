@@ -169,7 +169,8 @@ func bumpExpiringOnlineRoles(ctx context.Context, redisClient *redis.Client, app
 	}
 
 	logrus.Infof("TUF online bump %s/%s: re-signing roles expiring before %s: %v", adminName, appName, deadline.Format(time.RFC3339), roles)
-	if _, err := forceOnlineMetadataUpdate(ctx, redisClient, adminName, appName, roles); err != nil {
+	updated, err := forceOnlineMetadataUpdate(ctx, redisClient, adminName, appName, roles)
+	if err != nil {
 		logrus.Errorf("TUF online bump %s/%s: failed to re-sign %v: %v", adminName, appName, roles, err)
 		failure := webhooks.TufBumpFailedData{Stage: webhooks.BumpStageResign, Roles: roles, Error: err.Error()}
 
@@ -191,6 +192,17 @@ func bumpExpiringOnlineRoles(ctx context.Context, redisClient *redis.Client, app
 		reportBumpFailure(ctx, redisClient, app, failure)
 		return
 	}
+	// A delegated role whose metadata cannot be read is skipped without an error, and it still expires.
+	if skipped := withoutRoles(roles, updated); len(skipped) > 0 {
+		logrus.Debugf("TUF online bump %s/%s: roles not re-signed: %v", adminName, appName, skipped)
+		reportBumpFailure(ctx, redisClient, app, webhooks.TufBumpFailedData{
+			Stage:     webhooks.BumpStageResign,
+			Roles:     skipped,
+			Error:     "skipped: the role metadata could not be read from storage, see the server log",
+			ExpiresAt: earliestExpiry(expiries, skipped),
+		})
+		return
+	}
 	clearBumpFailure(ctx, redisClient, app)
 }
 
@@ -210,8 +222,11 @@ func reportBumpFailure(ctx context.Context, redisClient *redis.Client, app bumpA
 		return
 	}
 	data.Error = webhooks.TruncateError(data.Error)
-	webhooks.Emit(app.ID, webhooks.EventTufBumpFailed, "", func(context.Context) (any, error) {
+	webhooks.EmitOrRelease(app.ID, webhooks.EventTufBumpFailed, "", func(context.Context) (any, error) {
 		return data, nil
+	}, func() {
+		// Not queued: the next check reports the failure instead of waiting out the renotify period.
+		clearBumpFailure(context.Background(), redisClient, app)
 	})
 }
 

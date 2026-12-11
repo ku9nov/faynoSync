@@ -88,10 +88,19 @@ func insertedPublishedVersion(results []interface{}) (model.SpecificApp, bool) {
 	return appData, ok && appData.Inserted && appData.Published
 }
 
-// emitPublishedOnInsert is deferred by the upload handlers: a version the first file created
-// as published is live even when a later file fails and the request answers with an error.
-func emitPublishedOnInsert(repository db.AppRepository, results []interface{}, actor string) {
-	if appData, ok := insertedPublishedVersion(results); ok {
+// emitUploadEvents is deferred by the upload handlers: the files stored before a later one
+// fails stay stored, and a version the first file created as published is live, even though
+// the request answers with an error.
+func emitUploadEvents(repository db.AppRepository, results []interface{}, actor string) {
+	if len(results) == 0 {
+		return
+	}
+	appData, ok := results[0].(model.SpecificApp)
+	if !ok {
+		return
+	}
+	EmitVersionEvent(repository, appData.AppID, appData.ID, webhooks.EventVersionUploaded, actor)
+	if _, published := insertedPublishedVersion(results); published {
 		EmitVersionEvent(repository, appData.AppID, appData.ID, webhooks.EventVersionPublished, actor)
 	}
 }

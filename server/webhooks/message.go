@@ -18,9 +18,11 @@ import (
 )
 
 const (
-	envMessageTTL         = "WEBHOOKS_MESSAGE_TTL"
-	defaultMessageTTL     = 24 * time.Hour
-	messageLockTTL        = 30 * time.Second
+	envMessageTTL     = "WEBHOOKS_MESSAGE_TTL"
+	defaultMessageTTL = 24 * time.Hour
+	// As long as a delivery can hold the lock: an earlier expiry would let a second edit in
+	// while the first one may still send its older render.
+	messageLockTTL        = messageTimeout
 	messageLockRetry      = 250 * time.Millisecond
 	maxMessageLockRetries = int(messageLockTTL/messageLockRetry) + 1
 	// messageTimeout bounds one card delivery, the lock wait included, and stays under the
@@ -170,8 +172,9 @@ func upsertMessage(ctx context.Context, rdb *redis.Client, m messenger, stateKey
 			return err
 		}
 
+		// Not retried: the message is posted, and another attempt would post a second one.
 		if err := rdb.Set(ctx, stateKey, payload, ttl).Err(); err != nil {
-			return err
+			return permanentError(fmt.Errorf("message posted, but its reference was not saved, so later events post a new message: %w", err))
 		}
 
 		if created.TS != "" {
@@ -184,17 +187,9 @@ func upsertMessage(ctx context.Context, rdb *redis.Client, m messenger, stateKey
 }
 
 // updateMessageIfExists edits the message if there is one. Without one there is nothing to
-// refresh, and a message a person deleted is not brought back by a refresh.
+// refresh, and a message a person deleted is not brought back by a refresh. It looks under the
+// lock, so a post still on its way is waited for rather than taken for no message.
 func updateMessageIfExists(ctx context.Context, rdb *redis.Client, m messenger, stateKey string, render renderFunc) error {
-	exists, err := hasMessageState(ctx, rdb, stateKey)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		logrus.Debugf("Webhook message state not found for key %s, skipping update", stateKey)
-		return nil
-	}
-
 	return withMessageLock(ctx, rdb, stateKey, func() error {
 		state, err := getMessageState(ctx, rdb, stateKey, m)
 		if err == redis.Nil {

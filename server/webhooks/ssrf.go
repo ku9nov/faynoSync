@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -148,6 +149,12 @@ func (p addressPolicy) validateURL(raw string) error {
 	}
 	if parsed.User != nil {
 		return fmt.Errorf("%w: credentials in the URL are not allowed", ErrInvalidURL)
+	}
+	// url.Parse checks only that the port is numeric; an empty one means the scheme's default.
+	if port := parsed.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("%w: port must be 1-65535", ErrInvalidURL)
+		}
 	}
 
 	host := strings.TrimSuffix(strings.ToLower(parsed.Hostname()), ".")

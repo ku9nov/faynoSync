@@ -415,6 +415,13 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 			versionUpdate, err := repository.UpdateSpecificApp(objID, owner, fileCtxQuery, link, extensions[i], c.Request.Context())
 			if err != nil {
 				logrus.Errorf("Error updating link %d: %v", i, err)
+				// The files before this one stay stored, and a publish the first one made is live.
+				if i > 0 {
+					create.EmitVersionEvent(repository, appID, objID, webhooks.EventVersionUploaded, owner)
+				}
+				if publishEvent != "" {
+					create.EmitVersionEvent(repository, appID, objID, publishEvent, owner)
+				}
 				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 				return
 			}

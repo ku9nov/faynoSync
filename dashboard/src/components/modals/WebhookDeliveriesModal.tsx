@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BaseModal } from '@/components/common/BaseModal';
 import { apiErrorMessage } from '@/config/axios';
 import {
@@ -46,7 +46,7 @@ const DeliveryRow: React.FC<{ delivery: WebhookDelivery; formatDate: (dateString
   const summary = attemptSummary(delivery);
 
   return (
-    <li className="rounded-lg border border-white/15 bg-violet-950/30 px-3 py-2.5" data-testid="webhook-delivery">
+    <li className="rounded-lg border border-white/15 bg-violet-950/30 px-3 py-2.5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -119,6 +119,11 @@ export const WebhookDeliveriesModal: React.FC<WebhookDeliveriesModalProps> = ({ 
   const total = data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / WEBHOOK_DELIVERIES_LIMIT));
   const items = data?.items ?? [];
+
+  // Deliveries expire and change status, so a refresh can find fewer pages than before.
+  useEffect(() => {
+    if (data && page > totalPages) setPage(totalPages);
+  }, [data, page, totalPages]);
 
   const changeFilter = (value: WebhookDeliveryStatus | '') => {
     setStatus(value);

@@ -103,6 +103,10 @@ func TestValidateURL(t *testing.T) {
 		{"https://127.0.0.1/x", true, false},
 		{"https://[::1]/x", false, true},
 		{"https://169.254.169.254/latest", true, true},
+		{"https://example.com:8443/hook", false, false},
+		{"https://example.com:65535/hook", false, false},
+		{"https://example.com:65536/hook", false, true},
+		{"https://example.com:0/hook", false, true},
 		{"mailto:someone@example.com", false, true},
 		{"https://example.com/" + strings.Repeat("a", maxURLLength), false, true},
 	}
@@ -233,6 +237,27 @@ func TestAttemptClassifiesFailures(t *testing.T) {
 	assert.False(t, blocked.success)
 	assert.False(t, blocked.retryable, "a blocked address is not retried")
 	assert.Contains(t, blocked.log.Error, ErrBlockedAddress.Error())
+}
+
+// To verify: drop redactURL in attempt or in discordMessenger.send; the token in the path
+// reaches the attempt log.
+func TestTransportErrorsHideTheURLPath(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	target := server.URL + "/api/webhooks/1/secret-token?thread_id=hidden"
+	server.Close()
+
+	hook := &Webhook{ID: primitive.NewObjectID(), Format: FormatGeneric, URL: target}
+	delivery := &Delivery{ID: primitive.NewObjectID(), Event: EventPing, Payload: `{}`}
+	results := map[string]attemptResult{"generic": attempt(context.Background(), policy(true).newClient(), hook, delivery)}
+	_, err := (&discordMessenger{client: policy(true).newClient(), url: target}).post(context.Background(), message{title: "t"})
+	results["discord"] = messageResult(time.Now(), 0, err)
+
+	for name, result := range results {
+		assert.True(t, result.retryable, name)
+		assert.Contains(t, result.log.Error, server.URL, name)
+		assert.NotContains(t, result.log.Error, "secret-token", name)
+		assert.NotContains(t, result.log.Error, "hidden", name)
+	}
 }
 
 func TestClassifyStatus(t *testing.T) {

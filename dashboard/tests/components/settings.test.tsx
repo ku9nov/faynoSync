@@ -497,8 +497,8 @@ describe('Slack', () => {
     const problem = 'Slack bot token: a stored secret cannot be decrypted with SECRETS_ENCRYPTION_KEY; save the token again in Settings';
     server.use(route('get', '/settings/slack', () => HttpResponse.json({ ...configured, problem })));
     renderSlack();
-    expect(await screen.findByTestId('slack-problem')).toHaveTextContent(problem);
-    expect(within(screen.getByTestId('slack-status')).getByText('Acme')).toBeInTheDocument();
+    expect(await screen.findByText(problem)).toBeInTheDocument();
+    expect(screen.getByText('Acme')).toBeInTheDocument();
   });
 
   it('saves a token, which never comes back', async () => {
@@ -515,10 +515,9 @@ describe('Slack', () => {
 
     expect(await screen.findByText('Slack settings saved')).toBeInTheDocument();
     expect(lastCall('PUT', '/settings/slack').json).toEqual({ token: 'xoxb-1-secret', default_channel: '#releases' });
-    const status = screen.getByTestId('slack-status');
-    expect(within(status).getByText('Acme')).toBeInTheDocument();
-    expect(within(status).getByText('@faynosync')).toBeInTheDocument();
-    expect(within(status).getByText(/by admin$/)).toBeInTheDocument();
+    expect(screen.getByText('Acme')).toBeInTheDocument();
+    expect(screen.getByText('@faynosync')).toBeInTheDocument();
+    expect(screen.getByText(/by admin$/)).toBeInTheDocument();
     expect(screen.getByLabelText('Bot token')).toHaveValue('');
     expect(screen.getByLabelText('Bot token')).toHaveAttribute('type', 'password');
     expect(screen.getByLabelText('Bot token')).toHaveAttribute('placeholder', 'Leave empty to keep the current token');

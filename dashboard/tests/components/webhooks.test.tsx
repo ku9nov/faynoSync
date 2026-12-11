@@ -195,6 +195,34 @@ describe('add webhook', () => {
     expect(callsTo('POST', '/webhooks')).toHaveLength(0);
   });
 
+  it('cannot be closed while the save is in flight', async () => {
+    let finish = () => {};
+    server.use(
+      route('post', '/webhooks', async () => {
+        await new Promise<void>((resolve) => {
+          finish = () => resolve();
+        });
+        return HttpResponse.json({ webhook: discordHook }, { status: 201 });
+      }),
+    );
+    const { user } = renderApp();
+    await user.click(await screen.findByRole('button', { name: 'Add webhook' }));
+    const dialog = screen.getByRole('dialog', { name: 'Add webhook' });
+    await user.type(within(dialog).getByLabelText('Name'), 'releases');
+    await user.type(within(dialog).getByLabelText('URL'), 'https://discord.com/api/webhooks/1/token');
+    await user.click(within(dialog).getByRole('button', { name: 'Add webhook' }));
+
+    await waitFor(() => expect(callsTo('POST', '/webhooks')).toHaveLength(1));
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog', { name: 'Add webhook' })).toBeInTheDocument();
+
+    finish();
+    expect(await screen.findByText('Webhook added')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('keeps the form open with the server error', async () => {
     server.use(
       route('post', '/webhooks', () => HttpResponse.json({ error: 'destination address is not allowed' }, { status: 400 })),
@@ -226,8 +254,8 @@ describe('slack bot webhooks', () => {
     withWebhooks({ ...discordHook, url: '', problem }, slackBotHook);
     renderApp();
     await screen.findByText('slack releases');
-    expect(within(rowOf(discordHook.name)).getByTestId('webhook-problem')).toHaveTextContent(problem);
-    expect(within(rowOf('slack releases')).queryByTestId('webhook-problem')).toBeNull();
+    expect(within(rowOf(discordHook.name)).getByText(problem)).toBeInTheDocument();
+    expect(within(rowOf('slack releases')).queryByText(problem)).toBeNull();
   });
 
   it('lists a slack bot webhook with its channel', async () => {
@@ -352,6 +380,25 @@ describe('edit webhook', () => {
 
     expect(await screen.findByText('Webhook saved')).toBeInTheDocument();
     expect(lastCall('PATCH', '/webhooks/wh-2').json).toEqual({ name: '#releases', enabled: true });
+  });
+
+  it('saves other changes of a webhook whose URL cannot be read', async () => {
+    const problem = 'webhook URL: a stored secret cannot be decrypted with SECRETS_ENCRYPTION_KEY; edit the webhook and enter the URL again';
+    withWebhooks({ ...genericHook, url: '', problem });
+    server.use(
+      route('patch', '/webhooks/wh-1', () => HttpResponse.json({ webhook: { ...genericHook, url: '', problem, enabled: false } })),
+    );
+    const { user } = renderApp();
+    await screen.findByText('CI receiver');
+    await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Edit webhook' }));
+    const dialog = screen.getByRole('dialog', { name: 'Edit webhook' });
+    expect(within(dialog).getByLabelText('URL')).toHaveAttribute('placeholder', 'Leave empty to keep the current URL');
+
+    await user.click(within(dialog).getByRole('checkbox', { name: /^Enabled/ }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    expect(await screen.findByText('Webhook saved')).toBeInTheDocument();
+    expect(lastCall('PATCH', '/webhooks/wh-1').json).toEqual({ enabled: false });
   });
 
   it('prefills the URL of a generic webhook and closes without a request when nothing changed', async () => {
@@ -493,7 +540,7 @@ describe('delivery log', () => {
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Delivery log' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Delivery log' });
-    const rows = await within(dialog).findAllByTestId('webhook-delivery');
+    const rows = await within(dialog).findAllByRole('listitem');
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByText('Pending')).toBeInTheDocument();
     expect(within(rows[0]).getByText('2 attempts')).toBeInTheDocument();
@@ -516,5 +563,27 @@ describe('delivery log', () => {
     const filtered = lastCall('GET', '/webhooks/wh-1/deliveries').query;
     expect(filtered.get('status')).toBe('failed');
     expect(filtered.get('page')).toBe('1');
+  });
+
+  it('goes back to the last page when a refresh finds fewer pages', async () => {
+    let total = 21;
+    server.use(
+      route('get', '/webhooks/wh-1/deliveries', ({ request }) => {
+        const page = Number(new URL(request.url).searchParams.get('page'));
+        const items = page === 1 ? [delivery('d-new')] : total > 20 ? [delivery('d-old', { event: 'version.deleted' })] : [];
+        return HttpResponse.json({ items, total, page, limit: 20 });
+      }),
+    );
+    const { user } = renderApp();
+    await screen.findByText('CI receiver');
+    await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Delivery log' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delivery log' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Next' }));
+    expect(await within(dialog).findByText('version.deleted')).toBeInTheDocument();
+
+    total = 20;
+    await user.click(within(dialog).getByRole('button', { name: 'Refresh' }));
+    expect(await within(dialog).findByText('version.published')).toBeInTheDocument();
+    await waitFor(() => expect(lastCall('GET', '/webhooks/wh-1/deliveries').query.get('page')).toBe('1'));
   });
 });

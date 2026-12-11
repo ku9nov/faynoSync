@@ -90,6 +90,20 @@ func Emit(appID primitive.ObjectID, event, actor string, data DataFunc) {
 	EmitVersion(appID, primitive.NilObjectID, event, actor, data)
 }
 
+// EmitOrRelease is Emit for a caller that marked the event as sent before queuing it: release
+// runs when the event could not be queued, so the mark does not hold back the next attempt.
+func EmitOrRelease(appID primitive.ObjectID, event, actor string, data DataFunc, release func()) {
+	s := currentService()
+	if s == nil {
+		return
+	}
+	go func() {
+		if err := s.emit(event, actor, primitive.NilObjectID, data, s.resolveByID(appID, event)); err != nil {
+			release()
+		}
+	}()
+}
+
 func EmitByAppName(owner, appName, event, actor string, data DataFunc) {
 	EmitVersionByAppName(owner, appName, primitive.NilObjectID, event, actor, data)
 }
@@ -102,7 +116,11 @@ func EmitVersion(appID, versionID primitive.ObjectID, event, actor string, data 
 	if s == nil {
 		return
 	}
-	go s.emit(event, actor, versionID, data, func(ctx context.Context) ([]*Webhook, *appMeta, error) {
+	go s.emit(event, actor, versionID, data, s.resolveByID(appID, event))
+}
+
+func (s *service) resolveByID(appID primitive.ObjectID, event string) func(ctx context.Context) ([]*Webhook, *appMeta, error) {
+	return func(ctx context.Context) ([]*Webhook, *appMeta, error) {
 		hooks, err := eventWebhooks(ctx, s.db, appID, event)
 		if err != nil || len(hooks) == 0 {
 			return nil, nil, err
@@ -112,7 +130,7 @@ func EmitVersion(appID, versionID primitive.ObjectID, event, actor string, data 
 			return nil, nil, fmt.Errorf("failed to load app %s: %w", appID.Hex(), err)
 		}
 		return hooks, app, nil
-	})
+	}
 }
 
 func EmitVersionByAppName(owner, appName string, versionID primitive.ObjectID, event, actor string, data DataFunc) {
@@ -150,14 +168,15 @@ func (s *service) deliveryEvent(ctx context.Context, hook *Webhook, event string
 	return EventVersionUpdated
 }
 
-func (s *service) emit(event, actor string, versionID primitive.ObjectID, data DataFunc, resolve func(ctx context.Context) ([]*Webhook, *appMeta, error)) {
+// emit returns an error when the event was not queued; nil also when no webhook wanted it.
+func (s *service) emit(event, actor string, versionID primitive.ObjectID, data DataFunc, resolve func(ctx context.Context) ([]*Webhook, *appMeta, error)) error {
 	ctx, cancel := context.WithTimeout(context.Background(), emitTimeout)
 	defer cancel()
 
 	hooks, app, err := resolve(ctx)
 	if err != nil {
 		logrus.Debugf("Webhook event %s not queued: %v", event, err)
-		return
+		return err
 	}
 	events := make(map[primitive.ObjectID]string, len(hooks))
 	for _, hook := range hooks {
@@ -166,13 +185,13 @@ func (s *service) emit(event, actor string, versionID primitive.ObjectID, data D
 		}
 	}
 	if len(events) == 0 {
-		return
+		return nil
 	}
 
 	payloadData, err := data(ctx)
 	if err != nil {
 		logrus.Debugf("Webhook event %s for app %s not queued: failed to build payload: %v", event, app.ID.Hex(), err)
-		return
+		return err
 	}
 
 	now := time.Now().UTC()
@@ -192,14 +211,15 @@ func (s *service) emit(event, actor string, versionID primitive.ObjectID, data D
 		docs = append(docs, delivery)
 	}
 	if len(docs) == 0 {
-		return
+		return nil
 	}
 	if _, err := s.db.Collection(deliveriesCollection).InsertMany(ctx, docs); err != nil {
 		logrus.Debugf("Webhook event %s for app %s not queued: %v", event, app.ID.Hex(), err)
-		return
+		return err
 	}
 	logrus.Debugf("Webhook event %s for app %s queued for %d webhook(s)", event, app.ID.Hex(), len(docs))
 	s.signal()
+	return nil
 }
 
 func newDelivery(hook *Webhook, app *appMeta, event, actor string, data any, now time.Time) (*Delivery, error) {

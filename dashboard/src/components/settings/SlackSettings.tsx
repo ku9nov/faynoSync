@@ -70,7 +70,7 @@ export const SlackSettings: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-lg p-4 border border-theme-card-hover" data-testid="slack-status">
+      <div className="rounded-lg p-4 border border-theme-card-hover">
         <h2 className="text-lg font-semibold text-theme-primary mb-2">Slack bot</h2>
         {settings.configured ? (
           <div className="space-y-1 text-sm text-theme-primary">
@@ -87,7 +87,7 @@ export const SlackSettings: React.FC = () => {
               {settings.updated_by && ` by ${settings.updated_by}`}
             </p>
             {settings.problem && (
-              <p className="text-amber-300" data-testid="slack-problem">
+              <p className="text-amber-300">
                 {settings.problem}
               </p>
             )}

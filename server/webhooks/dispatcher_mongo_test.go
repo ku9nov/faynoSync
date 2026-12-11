@@ -61,3 +61,54 @@ func TestProcessRecordsWebhookLoadFailure(t *testing.T) {
 	require.Len(t, stored.AttemptLog, 1)
 	assert.Contains(t, stored.AttemptLog[0].Error, "failed to load webhook")
 }
+
+// To verify: In EmitOrRelease ignore the error of emit; the failure mark is never released.
+func TestEmitOrReleaseReleasesOnlyWhenNotQueued(t *testing.T) {
+	db := mongoTestDB(t)
+	ctx := context.Background()
+	appID := primitive.NewObjectID()
+	webhookID := primitive.NewObjectID()
+	_, err := db.Collection(webhooksCollection).InsertOne(ctx, bson.M{
+		"_id": webhookID, "app_id": appID, "format": FormatGeneric, "enabled": true, "events": []string{EventTufBumpFailed},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = db.Collection(webhooksCollection).DeleteOne(ctx, bson.M{"_id": webhookID})
+		_, _ = db.Collection("apps_meta").DeleteOne(ctx, bson.M{"_id": appID})
+		_, _ = db.Collection(deliveriesCollection).DeleteMany(ctx, bson.M{"webhook_id": webhookID})
+	})
+
+	currentMu.Lock()
+	saved := current
+	current = &service{db: db, wake: make(chan struct{}, 1)}
+	currentMu.Unlock()
+	t.Cleanup(func() {
+		currentMu.Lock()
+		current = saved
+		currentMu.Unlock()
+	})
+	data := func(context.Context) (any, error) { return TufBumpFailedData{Stage: BumpStageResign}, nil }
+
+	// The app is missing, so the event cannot be queued.
+	released := make(chan struct{})
+	EmitOrRelease(appID, EventTufBumpFailed, "", data, func() { close(released) })
+	select {
+	case <-released:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a failed emit did not release the mark")
+	}
+
+	_, err = db.Collection("apps_meta").InsertOne(ctx, bson.M{"_id": appID, "app_name": "bump-" + appID.Hex(), "owner": "admin"})
+	require.NoError(t, err)
+	releasedAgain := make(chan struct{})
+	EmitOrRelease(appID, EventTufBumpFailed, "", data, func() { close(releasedAgain) })
+	require.Eventually(t, func() bool {
+		count, err := db.Collection(deliveriesCollection).CountDocuments(ctx, bson.M{"webhook_id": webhookID})
+		return err == nil && count == 1
+	}, 10*time.Second, 50*time.Millisecond)
+	select {
+	case <-releasedAgain:
+		t.Fatal("a queued event released the mark")
+	case <-time.After(100 * time.Millisecond):
+	}
+}

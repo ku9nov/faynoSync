@@ -760,7 +760,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           <DownloadTokensSection appId={appData.ID} downloadMode={appData.DownloadMode} formatDate={formatDate} />
         )}
 
-        {appData?.ID && <WebhooksSection appId={appData.ID} formatDate={formatDate} />}
+        {appData?.ID && <WebhooksSection key={appData.ID} appId={appData.ID} formatDate={formatDate} />}
 
         {/* Filters Section */}
         <div className="mb-6">

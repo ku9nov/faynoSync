@@ -53,6 +53,8 @@ export const WebhookModal: React.FC<WebhookModalProps> = ({ webhook, onClose, on
   const isEdit = webhook !== undefined;
   // Chat webhook URLs come back masked; the real one is only sent again when it is replaced.
   const urlMasked = webhook !== undefined && webhook.format !== 'generic';
+  // A URL the server cannot decrypt comes back empty; it stays stored until a new one is entered.
+  const urlKept = urlMasked || webhook?.url === '';
   const [name, setName] = useState(webhook?.name ?? '');
   const [format, setFormat] = useState<WebhookFormat>(webhook?.format ?? 'discord');
   const [url, setUrl] = useState(webhook && !urlMasked ? webhook.url : '');
@@ -82,7 +84,7 @@ export const WebhookModal: React.FC<WebhookModalProps> = ({ webhook, onClose, on
       if (!channelValue.trim()) return 'Channel is required';
     } else {
       const trimmedUrl = url.trim();
-      if (!trimmedUrl && !urlMasked) return 'URL is required';
+      if (!trimmedUrl && !urlKept) return 'URL is required';
       if (trimmedUrl && !/^https?:\/\//i.test(trimmedUrl)) return 'URL must start with http:// or https://';
     }
     if (ordered.length === 0) return 'Select at least one event';
@@ -126,10 +128,15 @@ export const WebhookModal: React.FC<WebhookModalProps> = ({ webhook, onClose, on
 
   const placeholder = WEBHOOK_FORMATS.find((f) => f.id === format)?.placeholder;
 
+  // A save in flight ends by closing the form, which would then close the next one opened.
+  const close = () => {
+    if (!isSaving) onClose();
+  };
+
   return (
     <BaseModal
       title={isEdit ? 'Edit webhook' : 'Add webhook'}
-      onClose={onClose}
+      onClose={close}
       className="w-[640px] max-w-[95vw] max-h-[90vh] overflow-y-auto"
     >
       <form onSubmit={handleSubmit} noValidate>
@@ -232,7 +239,7 @@ export const WebhookModal: React.FC<WebhookModalProps> = ({ webhook, onClose, on
               type="url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder={urlMasked ? 'Leave empty to keep the current URL' : placeholder}
+              placeholder={urlKept ? 'Leave empty to keep the current URL' : placeholder}
               className={`${FIELD_INPUT} font-mono text-sm`}
             />
             {urlMasked && (
@@ -275,7 +282,7 @@ export const WebhookModal: React.FC<WebhookModalProps> = ({ webhook, onClose, on
         )}
 
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className={BTN_GHOST}>
+          <button type="button" onClick={close} disabled={isSaving} className={BTN_GHOST}>
             Cancel
           </button>
           <button type="submit" disabled={isSaving} className={BTN_PRIMARY}>

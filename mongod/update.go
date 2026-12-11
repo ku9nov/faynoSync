@@ -510,7 +510,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		).Decode(&before)
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			logrus.Debugf("Document %s was deleted before the update", objID.Hex())
-			return VersionUpdate{Updated: true, Velopack: isVelopack, Sparkle: isSparkle, AppID: appData.AppID}, nil
+			return VersionUpdate{}, errors.New("app with this parameters doesn't exist")
 		}
 		if err != nil {
 			logrus.Debugf("Error updating document: %v", err)

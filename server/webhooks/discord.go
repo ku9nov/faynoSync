@@ -99,14 +99,14 @@ func (m *discordMessenger) update(ctx context.Context, state messageState, msg m
 func (m *discordMessenger) send(ctx context.Context, method, target string, body []byte) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
-		return nil, permanentError(fmt.Errorf("%w: %v", ErrInvalidURL, err))
+		return nil, permanentError(fmt.Errorf("%w: %v", ErrInvalidURL, redactURL(err)))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent)
 
 	resp, err := m.client.Do(req)
 	if err != nil {
-		return nil, &sendError{err: err, retryable: !errors.Is(err, ErrBlockedAddress)}
+		return nil, &sendError{err: redactURL(err), retryable: !errors.Is(err, ErrBlockedAddress)}
 	}
 	defer resp.Body.Close()
 
@@ -135,7 +135,7 @@ func (m *discordMessenger) send(ctx context.Context, method, target string, body
 func discordTarget(raw, messageID string, wait bool) (string, error) {
 	target, err := url.Parse(raw)
 	if err != nil {
-		return "", permanentError(fmt.Errorf("%w: %v", ErrInvalidURL, err))
+		return "", permanentError(fmt.Errorf("%w: %v", ErrInvalidURL, redactURL(err)))
 	}
 	if messageID != "" {
 		target = target.JoinPath("messages", messageID)

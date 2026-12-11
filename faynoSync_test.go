@@ -11864,20 +11864,38 @@ func listWebhookDeliveries(t *testing.T, token, webhookID string) webhookDeliver
 
 func webhookDeliveries(t *testing.T, webhookID string) []webhooks.Delivery {
 	t.Helper()
-	oid, err := primitive.ObjectIDFromHex(webhookID)
+	deliveries, err := findWebhookDeliveries(webhookID)
 	require.NoError(t, err)
-	cursor, err := mongoDatabase.Collection("webhook_deliveries").Find(context.TODO(), bson.M{"webhook_id": oid})
-	require.NoError(t, err)
-	var deliveries []webhooks.Delivery
-	require.NoError(t, cursor.All(context.TODO(), &deliveries))
 	return deliveries
 }
 
+func findWebhookDeliveries(webhookID string) ([]webhooks.Delivery, error) {
+	oid, err := primitive.ObjectIDFromHex(webhookID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cursor, err := mongoDatabase.Collection("webhook_deliveries").Find(ctx, bson.M{"webhook_id": oid})
+	if err != nil {
+		return nil, err
+	}
+	var deliveries []webhooks.Delivery
+	err = cursor.All(ctx, &deliveries)
+	return deliveries, err
+}
+
+// The condition runs on another goroutine, where a failed require could not stop the test:
+// a query error only means another poll.
 func waitForWebhookDelivery(t *testing.T, webhookID string, match func(webhooks.Delivery) bool) webhooks.Delivery {
 	t.Helper()
 	var found webhooks.Delivery
 	require.Eventually(t, func() bool {
-		for _, delivery := range webhookDeliveries(t, webhookID) {
+		deliveries, err := findWebhookDeliveries(webhookID)
+		if err != nil {
+			return false
+		}
+		for _, delivery := range deliveries {
 			if match(delivery) {
 				found = delivery
 				return true
@@ -12656,10 +12674,14 @@ func TestWebhooksDiscordCardEditedInPlace(t *testing.T) {
 	goneCard := discordCardOf(t, gone)
 	assert.Equal(t, appName+" 1.0.0 (stable) deleted", goneCard.Title)
 	assert.NotContains(t, string(gone.body), "](http")
-	require.Eventually(t, func() bool {
-		exists, err := redisClient.Exists(context.TODO(), stateKey).Result()
-		return err == nil && exists == 0
-	}, webhookWait, 100*time.Millisecond, "the card state goes with the version")
+	// Kept until its TTL, so an event queued before the deletion edits this card instead of posting another.
+	t.Cleanup(func() { redisClient.Del(context.TODO(), stateKey) })
+	retained, err := redisClient.Get(context.TODO(), stateKey).Result()
+	require.NoError(t, err, "the card state outlives the version")
+	assert.Equal(t, state, retained)
+	ttl, err := redisClient.TTL(context.TODO(), stateKey).Result()
+	require.NoError(t, err)
+	assert.Greater(t, ttl, time.Duration(0), "the card state still expires")
 
 	events := []string{}
 	for _, delivery := range webhookDeliveries(t, card.ID) {

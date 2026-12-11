@@ -267,6 +267,7 @@ type fakeMessenger struct {
 	updates int
 	gone    bool
 	postErr error
+	onPost  func()
 	shown   string
 }
 
@@ -282,6 +283,9 @@ func (f *fakeMessenger) post(_ context.Context, msg message) (messageState, erro
 	}
 	f.posts++
 	f.shown = msg.title
+	if f.onPost != nil {
+		f.onPost()
+	}
 	// Slow enough that concurrent deliveries pile up on the lock.
 	time.Sleep(20 * time.Millisecond)
 	return messageState{MessageID: fmt.Sprintf("%d", f.posts)}, nil
@@ -399,6 +403,23 @@ func TestUpsertMessageDoesNotSaveStateWhenPostFails(t *testing.T) {
 	assert.False(t, exists)
 }
 
+// To verify: return the Set error from upsertMessage as it is; the delivery is retried and
+// posts a second message.
+func TestUpsertMessageDoesNotRetryAPostWhoseStateWasNotSaved(t *testing.T) {
+	rdb := miniRedis(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := &fakeMessenger{onPost: cancel}
+	key := buildMessageStateKey(primitive.NewObjectID(), primitive.NewObjectID())
+
+	err := upsertMessage(ctx, rdb, m, key, static(message{}), time.Hour)
+	require.Error(t, err)
+	result := messageResult(time.Now(), 0, err)
+	assert.False(t, result.retryable, "the message is already posted")
+	assert.Contains(t, result.log.Error, "message posted")
+	assert.Equal(t, 1, m.posts)
+}
+
 // To verify: return the decode error from getMessageState instead of resetting; the broken
 // state blocks every later delivery.
 func TestGetMessageStateResetsInvalidState(t *testing.T) {
@@ -439,6 +460,32 @@ func TestUpsertMessageRepostsWhenTheMessageIsGone(t *testing.T) {
 	state, err := getMessageState(ctx, rdb, key, m)
 	require.NoError(t, err)
 	assert.Equal(t, "2", state.MessageID)
+}
+
+// To verify: check for the state before taking the lock in updateMessageIfExists; the refresh
+// that arrives while the first post is on its way edits nothing.
+func TestUpdateMessageIfExistsWaitsForAPostInFlight(t *testing.T) {
+	rdb := miniRedis(t)
+	ctx := context.Background()
+	m := &fakeMessenger{}
+	key := buildMessageStateKey(primitive.NewObjectID(), primitive.NewObjectID())
+
+	posting := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- upsertMessage(ctx, rdb, m, key, func(context.Context) (message, error) {
+			close(posting)
+			time.Sleep(50 * time.Millisecond)
+			return message{title: "published"}, nil
+		}, time.Hour)
+	}()
+	<-posting
+	require.NoError(t, updateMessageIfExists(ctx, rdb, m, key, static(message{title: "unpublished"})))
+	require.NoError(t, <-done)
+
+	assert.Equal(t, 1, m.posts)
+	assert.Equal(t, 1, m.updates)
+	assert.Equal(t, "unpublished", m.shown)
 }
 
 func TestUpdateMessageIfExists(t *testing.T) {
@@ -673,11 +720,22 @@ func TestDiscordCardDeletedVersion(t *testing.T) {
 	assert.Equal(t, "myapp 1.2.0 (stable) deleted", card.Title)
 	assert.NotContains(t, string(requests[1].body), "https://cdn.example.com", "no links to deleted files")
 	exists, _ := hasMessageState(ctx, s.rdb, key)
-	assert.False(t, exists, "the state goes with the version")
+	assert.True(t, exists, "the deleted card stays editable until its state expires")
 
+	// To verify: drop the state after a deleted render in deliverMessage; the upload queued
+	// before the deletion posts a second card.
+	result = s.attempt(ctx, hook, versionDelivery(t, hook, EventVersionUploaded, version))
+	require.True(t, result.success, result.log.Error)
+	requests = recorded()
+	require.Len(t, requests, 3)
+	assert.Equal(t, http.MethodPatch, requests[2].method, "a late event edits the deleted card")
+	assert.Equal(t, "myapp 1.2.0 (stable) deleted", embedOf(t, requests[2].body).Title)
+	assert.NotContains(t, string(requests[2].body), "https://cdn.example.com", "no links to deleted files")
+
+	require.NoError(t, s.rdb.Del(ctx, key).Err())
 	result = s.attempt(ctx, hook, versionDelivery(t, hook, EventVersionUpdated, version))
 	require.True(t, result.success)
-	assert.Len(t, recorded(), 2, "a refresh without a card sends nothing")
+	assert.Len(t, recorded(), 3, "a refresh without a card sends nothing")
 }
 
 func TestDiscordCardFailures(t *testing.T) {
@@ -849,7 +907,7 @@ func ptr(s string) *string { return &s }
 
 func TestSlackErrors(t *testing.T) {
 	answer := ""
-	slackAPI(t, func(call slackCall, w http.ResponseWriter) {
+	calls := slackAPI(t, func(call slackCall, w http.ResponseWriter) {
 		if answer == "ratelimited" {
 			w.Header().Set("Retry-After", "9")
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -896,8 +954,12 @@ func TestSlackErrors(t *testing.T) {
 	}
 
 	answer = "channel_not_found"
-	assert.ErrorIs(t, bot.update(context.Background(), messageState{Channel: "C1", TS: "1.2"}, message{title: "t"}), errMessageGone,
+	before := len(calls())
+	assert.ErrorIs(t, bot.update(context.Background(), messageState{Channel: "C1", TS: "1.2", Target: bot.channel}, message{title: "t"}), errMessageGone,
 		"an edit in a channel this token cannot see posts anew")
+	got := calls()
+	require.Len(t, got, before+1)
+	assert.Equal(t, "chat.update", got[before].method, "Slack's answer, not the target check, makes it gone")
 
 	result := messageResult(time.Now(), 0, &url.Error{Op: "Post", URL: "https://slack.com/api/chat.postMessage", Err: errors.New("connection reset")})
 	assert.True(t, result.retryable, "network errors are retried")
