@@ -41,6 +41,10 @@ func TestPostDeleteArtifacts_RemovalFailureQueuesWebhookForTheApp(t *testing.T) 
 	_, err = metaColl.InsertOne(ctx, bson.M{"_id": appID, "owner": owner, "app_name": appName})
 	require.NoError(t, err)
 
+	oldKey := viper.GetString(webhooks.EnvSecretsKey)
+	viper.Set(webhooks.EnvSecretsKey, "test-secrets-encryption-key-0123456789")
+	t.Cleanup(func() { viper.Set(webhooks.EnvSecretsKey, oldKey) })
+
 	now := time.Now().UTC()
 	hook := &webhooks.Webhook{
 		ID: primitive.NewObjectID(), AppID: appID, Owner: owner, Name: "tuf", URL: "https://example.com/hook",

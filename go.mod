@@ -1,6 +1,6 @@
 module faynoSync
 
-go 1.27.4
+go 1.27.5
 
 require (
 	cloud.google.com/go/storage v1.71.1
@@ -30,7 +30,7 @@ require (
 	github.com/theupdateframework/go-tuf/v2 v2.6.0
 	github.com/yuin/goldmark v1.8.7
 	go.mongodb.org/mongo-driver v1.17.10
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/text v0.44.0
 	google.golang.org/api v0.317.0
 )
@@ -139,7 +139,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/arch v0.22.0 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
