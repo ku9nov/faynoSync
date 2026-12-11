@@ -2,6 +2,7 @@ package metadata
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,8 +14,10 @@ import (
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	tuf_storage "faynoSync/server/tuf/storage"
+	"faynoSync/server/webhooks"
 )
 
 func signedJSON(expires time.Time, meta map[string]int64) []byte {
@@ -295,6 +298,40 @@ func TestBumpExpiringOnlineRoles_FailureMarkedOnceAndClearedWhenHealthy(t *testi
 	})
 	bumpExpiringOnlineRoles(context.Background(), redisClient, app, now.Add(onlineBumpThreshold))
 	assert.False(t, mr.Exists(markKey), "a healthy check clears the mark")
+}
+
+// To verify: In reportBumpFailure SetNX with bumpFailedRenotifyAfter; the mark of a report
+// that is not queued yet already holds for six hours. Or in holdBumpFailure use Set instead of
+// Expire; the mark a healthy check cleared comes back.
+func TestReportBumpFailure_RenotifyPeriodStartsOnceQueued(t *testing.T) {
+	mr := miniredis.RunT(t)
+	redisClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	app := bumpApp{AppName: "app", Owner: "admin", Tuf: true}
+	markKey := bumpFailedNotifiedKeyPrefix + "admin_app"
+	var done func(error)
+	saved := emitBumpFailure
+	emitBumpFailure = func(_ primitive.ObjectID, _, _ string, _ webhooks.DataFunc, d func(error)) { done = d }
+	t.Cleanup(func() { emitBumpFailure = saved })
+	report := func() {
+		done = nil
+		reportBumpFailure(context.Background(), redisClient, app, webhooks.TufBumpFailedData{Stage: webhooks.BumpStageReadExpiry})
+		require.NotNil(t, done, "the failure is handed to the emitter")
+	}
+
+	report()
+	assert.LessOrEqual(t, mr.TTL(markKey), bumpFailedReserveFor, "a check that dies before queuing holds the mark only briefly")
+	done(nil)
+	assert.InDelta(t, bumpFailedRenotifyAfter.Seconds(), mr.TTL(markKey).Seconds(), 1, "the renotify period starts once queued")
+
+	mr.Del(markKey)
+	report()
+	done(errors.New("insert failed"))
+	assert.False(t, mr.Exists(markKey), "a report that was not queued is released")
+
+	report()
+	mr.Del(markKey)
+	done(nil)
+	assert.False(t, mr.Exists(markKey), "queuing does not bring back a mark a healthy check cleared meanwhile")
 }
 
 // To verify: In bumpExpiringOnlineRoles drop reportBumpFailure from the missing-bootstrap

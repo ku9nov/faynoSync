@@ -35,7 +35,12 @@ const (
 	// failing; a healthy check clears the mark so the next failure is reported at once.
 	bumpFailedNotifiedKeyPrefix = "WEBHOOK_TUF_BUMP_FAILED_"
 	bumpFailedRenotifyAfter     = 6 * time.Hour
+	// Holds the mark while the event is being queued; longer than the emit timeout.
+	bumpFailedReserveFor = time.Minute
 )
+
+// Swapped in tests to hold the event between the reservation and the enqueue.
+var emitBumpFailure = webhooks.EmitWithResult
 
 func StartOnlineRolesBumper(ctx context.Context, mongoDatabase *mongo.Database, redisClient *redis.Client) {
 	go func() {
@@ -212,7 +217,9 @@ func bumpFailedNotifiedKey(app bumpApp) string {
 
 func reportBumpFailure(ctx context.Context, redisClient *redis.Client, app bumpApp, data webhooks.TufBumpFailedData) {
 	key := bumpFailedNotifiedKey(app)
-	first, err := redisClient.SetNX(ctx, key, data.Stage, bumpFailedRenotifyAfter).Result()
+	// The renotify period starts only once the event is queued, so a check that dies before
+	// that holds back the next report for a minute, not six hours.
+	first, err := redisClient.SetNX(ctx, key, data.Stage, bumpFailedReserveFor).Result()
 	if err != nil {
 		logrus.Debugf("TUF online bump %s/%s: failure not reported to webhooks, failed to set %s: %v", app.Owner, app.AppName, key, err)
 		return
@@ -222,12 +229,23 @@ func reportBumpFailure(ctx context.Context, redisClient *redis.Client, app bumpA
 		return
 	}
 	data.Error = webhooks.TruncateError(data.Error)
-	webhooks.EmitOrRelease(app.ID, webhooks.EventTufBumpFailed, "", func(context.Context) (any, error) {
+	emitBumpFailure(app.ID, webhooks.EventTufBumpFailed, "", func(context.Context) (any, error) {
 		return data, nil
-	}, func() {
-		// Not queued: the next check reports the failure instead of waiting out the renotify period.
-		clearBumpFailure(context.Background(), redisClient, app)
+	}, func(err error) {
+		if err != nil {
+			// Not queued: the next check reports the failure instead of waiting out the renotify period.
+			clearBumpFailure(context.Background(), redisClient, app)
+			return
+		}
+		holdBumpFailure(context.Background(), redisClient, app)
 	})
+}
+
+// Expire rather than Set, so a mark a healthy check cleared meanwhile is not brought back.
+func holdBumpFailure(ctx context.Context, redisClient *redis.Client, app bumpApp) {
+	if err := redisClient.Expire(ctx, bumpFailedNotifiedKey(app), bumpFailedRenotifyAfter).Err(); err != nil {
+		logrus.Debugf("TUF online bump %s/%s: failed to extend the webhook failure mark: %v", app.Owner, app.AppName, err)
+	}
 }
 
 func clearBumpFailure(ctx context.Context, redisClient *redis.Client, app bumpApp) {

@@ -62,8 +62,8 @@ func TestProcessRecordsWebhookLoadFailure(t *testing.T) {
 	assert.Contains(t, stored.AttemptLog[0].Error, "failed to load webhook")
 }
 
-// To verify: In EmitOrRelease ignore the error of emit; the failure mark is never released.
-func TestEmitOrReleaseReleasesOnlyWhenNotQueued(t *testing.T) {
+// To verify: In EmitWithResult pass nil to done; the event that could not be queued is reported as queued.
+func TestEmitWithResultReportsWhetherQueued(t *testing.T) {
 	db := mongoTestDB(t)
 	ctx := context.Background()
 	appID := primitive.NewObjectID()
@@ -89,26 +89,24 @@ func TestEmitOrReleaseReleasesOnlyWhenNotQueued(t *testing.T) {
 	})
 	data := func(context.Context) (any, error) { return TufBumpFailedData{Stage: BumpStageResign}, nil }
 
-	// The app is missing, so the event cannot be queued.
-	released := make(chan struct{})
-	EmitOrRelease(appID, EventTufBumpFailed, "", data, func() { close(released) })
-	select {
-	case <-released:
-	case <-time.After(10 * time.Second):
-		t.Fatal("a failed emit did not release the mark")
+	result := func() error {
+		done := make(chan error, 1)
+		EmitWithResult(appID, EventTufBumpFailed, "", data, func(err error) { done <- err })
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(10 * time.Second):
+			t.Fatal("done was not called")
+			return nil
+		}
 	}
+
+	assert.Error(t, result(), "the app is missing, so the event cannot be queued")
 
 	_, err = db.Collection("apps_meta").InsertOne(ctx, bson.M{"_id": appID, "app_name": "bump-" + appID.Hex(), "owner": "admin"})
 	require.NoError(t, err)
-	releasedAgain := make(chan struct{})
-	EmitOrRelease(appID, EventTufBumpFailed, "", data, func() { close(releasedAgain) })
-	require.Eventually(t, func() bool {
-		count, err := db.Collection(deliveriesCollection).CountDocuments(ctx, bson.M{"webhook_id": webhookID})
-		return err == nil && count == 1
-	}, 10*time.Second, 50*time.Millisecond)
-	select {
-	case <-releasedAgain:
-		t.Fatal("a queued event released the mark")
-	case <-time.After(100 * time.Millisecond):
-	}
+	require.NoError(t, result())
+	count, err := db.Collection(deliveriesCollection).CountDocuments(ctx, bson.M{"webhook_id": webhookID})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), count, "done reports nil only once the delivery is stored")
 }

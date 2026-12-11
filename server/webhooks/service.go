@@ -90,17 +90,16 @@ func Emit(appID primitive.ObjectID, event, actor string, data DataFunc) {
 	EmitVersion(appID, primitive.NilObjectID, event, actor, data)
 }
 
-// EmitOrRelease is Emit for a caller that marked the event as sent before queuing it: release
-// runs when the event could not be queued, so the mark does not hold back the next attempt.
-func EmitOrRelease(appID primitive.ObjectID, event, actor string, data DataFunc, release func()) {
+// EmitWithResult is Emit for a caller that must know whether the event was queued: done gets
+// nil once it is, or when nothing wants it, and the error when it could not be queued.
+func EmitWithResult(appID primitive.ObjectID, event, actor string, data DataFunc, done func(error)) {
 	s := currentService()
 	if s == nil {
+		done(nil)
 		return
 	}
 	go func() {
-		if err := s.emit(event, actor, primitive.NilObjectID, data, s.resolveByID(appID, event)); err != nil {
-			release()
-		}
+		done(s.emit(event, actor, primitive.NilObjectID, data, s.resolveByID(appID, event)))
 	}()
 }
 
