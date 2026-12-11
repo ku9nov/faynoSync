@@ -140,13 +140,13 @@ export const WebhooksSection: React.FC<WebhooksSectionProps> = ({ appId, formatD
           No webhooks. Send release, crash report and TUF failure events to Discord, Slack or your own endpoint.
         </p>
       ) : (
-        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
           {webhooks.map((webhook) => {
             const isPending = pendingId === webhook.id;
             const last = webhook.last_delivery;
             const lastStyle = last ? DELIVERY_STATUS_STYLE[last.status] : undefined;
             return (
-              <div key={webhook.id} className={ROW} data-testid="webhook-row">
+              <li key={webhook.id} className={ROW}>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <p className={ROW_TITLE}>{webhook.name}</p>
@@ -241,10 +241,10 @@ export const WebhooksSection: React.FC<WebhooksSectionProps> = ({ appId, formatD
                     <i className="fas fa-trash"></i>
                   </button>
                 </span>
-              </div>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
 
       {editing && (

@@ -78,7 +78,7 @@ const withWebhooks = (...webhooks: Record<string, unknown>[]) =>
   server.use(route('get', '/webhooks', () => HttpResponse.json({ webhooks })));
 
 const rowOf = (name: string) =>
-  screen.getAllByTestId('webhook-row').find((row) => within(row).queryByText(name)) as HTMLElement;
+  screen.getAllByRole('listitem').find((row) => within(row).queryByText(name)) as HTMLElement;
 
 beforeEach(() => {
   useFakeApi();
