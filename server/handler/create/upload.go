@@ -362,6 +362,7 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 		extensions = append(extensions, ext)
 	}
 	var results []interface{}
+	defer func() { emitUploadEvents(repository, results, uploadRequest.Username) }()
 	for i, link := range links {
 		// Add hashes and length to ctxQueryMap for this specific file
 		fileCtxQuery := make(map[string]interface{})
@@ -408,8 +409,6 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 
 	if appData, ok := results[0].(model.SpecificApp); ok {
 		c.JSON(http.StatusOK, gin.H{"uploadResult.Uploaded": appData.ID.Hex()})
-
-		NotifySlackForApp(repository, appData.ID, owner, rdb, viper.GetViper())
 	} else {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Invalid result type"})
 	}

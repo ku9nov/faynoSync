@@ -148,8 +148,9 @@ const RolloutSlider: React.FC<RolloutSliderProps> = ({ value, channel, onChange 
         </div>
       </div>
 
-      {/* The thumb travels between 9px insets, so the rail, ticks and bubble share that inset. */}
-      <div className="relative h-[18px]">
+      {/* The thumb travels between 9px insets, so the rail, ticks and bubble share that inset.
+          isolate keeps their z-index below the modal's sticky footer. */}
+      <div className="relative isolate h-[18px]">
         <span
           className="pointer-events-none absolute bottom-[22px] z-10 -translate-x-1/2 rounded-md bg-violet-400 px-2 py-[3px] font-mono text-xs font-bold tabular-nums text-violet-950"
           style={{ left: `calc(9px + (100% - 18px) * ${value} / 100)` }}

@@ -151,6 +151,8 @@ export const defaultHandlers = () => [
   route('get', '/whoami', () => HttpResponse.json(db.user)),
   route('get', '/report-keys/list', () => HttpResponse.json({ report_keys: [] })),
   route('get', '/download-tokens/list', () => HttpResponse.json({ download_tokens: [] })),
+  route('get', '/webhooks', () => HttpResponse.json({ webhooks: [] })),
+  route('get', '/settings/slack', () => HttpResponse.json({ configured: false })),
 ];
 
 export const useFakeApi = () => {

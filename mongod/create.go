@@ -716,6 +716,7 @@ func (c *appRepository) Upload(ctxQuery map[string]interface{}, appLink, extensi
 			logrus.Debugf("Error finding inserted document: %v", err)
 			return nil, err
 		}
+		appData.Inserted = true
 		logrus.Debugf("Uploaded result to mongo: %+v", appData)
 		return appData, nil
 

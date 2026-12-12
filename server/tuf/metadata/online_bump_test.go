@@ -13,8 +13,10 @@ import (
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/bson/primitive"
 
 	tuf_storage "faynoSync/server/tuf/storage"
+	"faynoSync/server/webhooks"
 )
 
 func signedJSON(expires time.Time, meta map[string]int64) []byte {
@@ -62,7 +64,7 @@ func TestExpiringOnlineRoles_OnlyTimestampNearExpiry(t *testing.T) {
 		"2.default.json":  signedJSON(now.Add(90*24*time.Hour), nil),
 	})
 
-	roles, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
+	roles, _, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"timestamp"}, roles)
@@ -77,7 +79,7 @@ func TestExpiringOnlineRoles_AllFresh_NothingToBump(t *testing.T) {
 		"3.targets.json":  signedJSON(now.Add(365*24*time.Hour), nil),
 	})
 
-	roles, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
+	roles, _, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
 
 	require.NoError(t, err)
 	assert.Empty(t, roles)
@@ -93,7 +95,7 @@ func TestExpiringOnlineRoles_AlreadyExpired_Selected(t *testing.T) {
 		"3.targets.json":  signedJSON(now.Add(365*24*time.Hour), nil),
 	})
 
-	roles, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
+	roles, _, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
 
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"snapshot", "timestamp"}, roles)
@@ -109,7 +111,7 @@ func TestExpiringOnlineRoles_OfflineTargetsSkipped_DelegatedSelected(t *testing.
 		"2.default.json":  signedJSON(now.Add(10*time.Minute), nil),
 	})
 
-	roles, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), false)
+	roles, _, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), false)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"default"}, roles)
@@ -127,7 +129,7 @@ func TestExpiringOnlineRoles_ReadsSnapshotBoundVersions(t *testing.T) {
 		"3.default.json":  signedJSON(now.Add(90*24*time.Hour), nil),
 	})
 
-	roles, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
+	roles, _, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"default"}, roles)
@@ -141,7 +143,7 @@ func TestExpiringOnlineRoles_MissingRoleFile_ReturnsError(t *testing.T) {
 		"4.snapshot.json": signedJSON(now.Add(7*24*time.Hour), map[string]int64{"targets.json": 3}),
 	})
 
-	_, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
+	_, _, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "3.targets.json")
@@ -257,9 +259,123 @@ func TestExpiringOnlineRoles_PathTraversalRoleName_Refused(t *testing.T) {
 	escaped := filepath.Join(os.TempDir(), escapeName)
 	t.Cleanup(func() { os.Remove(escaped) })
 
-	_, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
+	_, _, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "invalid role name")
 	assert.NoFileExists(t, escaped)
+}
+
+// queueBumpFailures stands in for a webhook that takes every failure event.
+func queueBumpFailures(t *testing.T) {
+	t.Helper()
+	saved := emitBumpFailure
+	emitBumpFailure = func(_ primitive.ObjectID, _, _ string, _ webhooks.DataFunc, done func(bool)) { done(true) }
+	t.Cleanup(func() { emitBumpFailure = saved })
+}
+
+// To verify: In reportBumpFailure use Set instead of SetNX; the mark's TTL is refreshed
+// by the second failure and the assertion on the stage written first fails.
+func TestBumpExpiringOnlineRoles_FailureMarkedOnceAndClearedWhenHealthy(t *testing.T) {
+	queueBumpFailures(t)
+	mr := miniredis.RunT(t)
+	mr.Set("BOOTSTRAP_admin_app", "task-1")
+	redisClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	app := bumpApp{AppName: "app", Owner: "admin", Tuf: true}
+	markKey := bumpFailedNotifiedKeyPrefix + "admin_app"
+	now := time.Now().UTC()
+
+	serveMetadata(t, map[string][]byte{})
+	bumpExpiringOnlineRoles(context.Background(), redisClient, app, now.Add(onlineBumpThreshold))
+	require.True(t, mr.Exists(markKey), "a failed expiry read is reported")
+	stage, _ := mr.Get(markKey)
+	assert.Equal(t, "read_expiry", stage)
+	assert.InDelta(t, bumpFailedRenotifyAfter.Seconds(), mr.TTL(markKey).Seconds(), 1)
+
+	mr.Del("BOOTSTRAP_admin_app")
+	mr.FastForward(time.Minute)
+	bumpExpiringOnlineRoles(context.Background(), redisClient, app, now.Add(onlineBumpThreshold))
+	stage, _ = mr.Get(markKey)
+	assert.Equal(t, "read_expiry", stage, "a repeated failure within the renotify period is not reported again")
+
+	mr.Set("BOOTSTRAP_admin_app", "task-1")
+	serveMetadata(t, map[string][]byte{
+		"timestamp.json":  signedJSON(now.Add(20*time.Hour), map[string]int64{"snapshot.json": 4}),
+		"4.snapshot.json": signedJSON(now.Add(7*24*time.Hour), map[string]int64{"targets.json": 3}),
+		"3.targets.json":  signedJSON(now.Add(365*24*time.Hour), nil),
+	})
+	bumpExpiringOnlineRoles(context.Background(), redisClient, app, now.Add(onlineBumpThreshold))
+	assert.False(t, mr.Exists(markKey), "a healthy check clears the mark")
+}
+
+// To verify: In reportBumpFailure SetNX with bumpFailedRenotifyAfter; the mark of a report
+// that is not queued yet already holds for six hours. Or in holdBumpFailure use Set instead of
+// Expire; the mark a healthy check cleared comes back. Or hold the mark when nothing was queued;
+// it outlives a report no webhook received.
+func TestReportBumpFailure_RenotifyPeriodStartsOnceQueued(t *testing.T) {
+	mr := miniredis.RunT(t)
+	redisClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	app := bumpApp{AppName: "app", Owner: "admin", Tuf: true}
+	markKey := bumpFailedNotifiedKeyPrefix + "admin_app"
+	var done func(bool)
+	saved := emitBumpFailure
+	emitBumpFailure = func(_ primitive.ObjectID, _, _ string, _ webhooks.DataFunc, d func(bool)) { done = d }
+	t.Cleanup(func() { emitBumpFailure = saved })
+	report := func() {
+		done = nil
+		reportBumpFailure(context.Background(), redisClient, app, webhooks.TufBumpFailedData{Stage: webhooks.BumpStageReadExpiry})
+		require.NotNil(t, done, "the failure is handed to the emitter")
+	}
+
+	report()
+	assert.LessOrEqual(t, mr.TTL(markKey), bumpFailedReserveFor, "a check that dies before queuing holds the mark only briefly")
+	done(true)
+	assert.InDelta(t, bumpFailedRenotifyAfter.Seconds(), mr.TTL(markKey).Seconds(), 1, "the renotify period starts once queued")
+
+	mr.Del(markKey)
+	report()
+	done(false)
+	assert.False(t, mr.Exists(markKey), "a report that was not queued, or that no webhook wanted, is released")
+
+	report()
+	mr.Del(markKey)
+	done(true)
+	assert.False(t, mr.Exists(markKey), "queuing does not bring back a mark a healthy check cleared meanwhile")
+}
+
+// To verify: In bumpExpiringOnlineRoles drop reportBumpFailure from the missing-bootstrap
+// branch; the mark is not set.
+func TestBumpExpiringOnlineRoles_TufAppWithoutBootstrapIsReported(t *testing.T) {
+	queueBumpFailures(t)
+	mr := miniredis.RunT(t)
+	redisClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+
+	bumpExpiringOnlineRoles(context.Background(), redisClient, bumpApp{AppName: "app", Owner: "admin", Tuf: true}, time.Now().Add(onlineBumpThreshold))
+	stage, err := mr.Get(bumpFailedNotifiedKeyPrefix + "admin_app")
+	require.NoError(t, err)
+	assert.Equal(t, "bootstrap_missing", stage)
+
+	bumpExpiringOnlineRoles(context.Background(), redisClient, bumpApp{AppName: "other", Owner: "admin", Tuf: false}, time.Now().Add(onlineBumpThreshold))
+	assert.False(t, mr.Exists(bumpFailedNotifiedKeyPrefix+"admin_other"), "an app without TUF is not a failure")
+}
+
+func TestExpiringOnlineRoles_ReportsExpiries(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	serveMetadata(t, map[string][]byte{
+		"timestamp.json":  signedJSON(now.Add(30*time.Minute), map[string]int64{"snapshot.json": 4}),
+		"4.snapshot.json": signedJSON(now.Add(40*time.Minute), map[string]int64{"targets.json": 3}),
+		"3.targets.json":  signedJSON(now.Add(365*24*time.Hour), nil),
+	})
+
+	roles, expiries, err := expiringOnlineRoles(context.Background(), "admin", "app", now.Add(onlineBumpThreshold), true)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"snapshot", "timestamp"}, roles)
+	assert.Equal(t, now.Add(30*time.Minute), *earliestExpiry(expiries, roles))
+	assert.Equal(t, now.Add(40*time.Minute), *earliestExpiry(expiries, []string{"snapshot"}))
+	assert.Nil(t, earliestExpiry(expiries, []string{"targets"}))
+}
+
+func TestWithoutRoles(t *testing.T) {
+	assert.Equal(t, []string{"targets", "default"}, withoutRoles([]string{"targets", "snapshot", "default", "timestamp"}, []string{"snapshot", "timestamp"}))
+	assert.Empty(t, withoutRoles([]string{"snapshot"}, []string{"snapshot"}))
 }

@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Upgrading from v2.11
+
+- Run `faynoSync migrate up`: new `webhooks`, `webhook_deliveries` and `slack_settings` indexes.
+- The env-configured Slack bot is removed; `SLACK_ENABLE`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL` and `SLACK_NOTIFICATION_TTL` are ignored. To keep its messages, save the bot token in Dashboard Settings → Slack (or `PUT /settings/slack`) and add a Slack bot webhook (`format: "slack_bot"`, `channel`) to each app that should post.
+- `SLACK_NOTIFICATION_TTL` is replaced by `WEBHOOKS_MESSAGE_TTL` (default `24h`).
+- Set `SECRETS_ENCRYPTION_KEY` (at least 32 bytes, `openssl rand -base64 32`) before saving webhooks or the Slack bot token, and keep it: if it is lost or changed, webhook URLs and the token have to be entered again and signing secrets rotated.
+
+### Changes
+
+- Per-app webhooks (`/webhooks`) for version, report group and TUF failure events, as HMAC-signed JSON or Discord and Slack messages, with retries and a delivery log; private network targets need `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`. Dashboard: Webhooks section on the app page.
+- Discord and Slack bot webhooks post one message per version and edit it on later uploads, publish, unpublish and delete, for `WEBHOOKS_MESSAGE_TTL`.
+- New `version.uploaded` event, for every format except Slack incoming webhooks.
+- Discord and Slack messages link each artifact.
+- Slack bot mode: per-admin bot token in `GET`/`PUT`/`DELETE /settings/slack`, checked with Slack on save and never returned; webhooks with `format: "slack_bot"` post to their `channel`.
+- Webhook URLs, signing secrets and Slack bot tokens are stored encrypted with `SECRETS_ENCRYPTION_KEY` (AES-256-GCM); without the key they cannot be saved (`503`), and a value the key cannot read is reported as `problem` on the webhook and in Slack settings.
+- Dashboard: Settings → Slack tab; the webhook form has a Slack mode toggle (incoming webhook or bot) with a channel field, and lists the channel of bot webhooks.
+
+### Fixed
+
+- Dashboard: the staged rollout slider no longer shows over the buttons of the edit version modal.
+
 ## v2.11.0
 
 ### Changes

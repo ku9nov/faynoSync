@@ -8,7 +8,7 @@ RUN yarn install --frozen-lockfile
 COPY dashboard/ ./
 RUN yarn build
 
-FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:fe517acaa580cc7915457080f850c37e618b3c1e750f98b58fc6429b605147a1 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:69a66737734b5ce5a8fd0d5f4a6f2cfa052d4c5771d9617947b0603680551deb AS builder
 
 ARG TARGETOS
 ARG TARGETARCH

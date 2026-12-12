@@ -5,8 +5,9 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { UsersSettings } from '@/components/settings/UsersSettings';
 import { TufSettings } from '@/components/settings/TufSettings';
 import { TokenSettings } from '@/components/settings/TokenSettings';
+import { SlackSettings } from '@/components/settings/SlackSettings';
 
-type SettingsPage = 'users' | 'tokens' | 'tuf';
+type SettingsPage = 'users' | 'tokens' | 'slack' | 'tuf';
 
 // Determine current page from URL or default to 'users'
 const getCurrentPage = (pathname: string): SettingsPage => {
@@ -15,6 +16,9 @@ const getCurrentPage = (pathname: string): SettingsPage => {
   }
   if (pathname === '/settings/tokens') {
     return 'tokens';
+  }
+  if (pathname === '/settings/slack') {
+    return 'slack';
   }
   return 'users';
 };
@@ -35,6 +39,7 @@ export const SettingsPage = () => {
   const menuItems = [
     { id: 'users' as SettingsPage, label: 'Users', icon: 'fa-users' },
     { id: 'tokens' as SettingsPage, label: 'CI/CD tokens', icon: 'fa-key' },
+    { id: 'slack' as SettingsPage, label: 'Slack', icon: 'fa-comment-dots' },
     { id: 'tuf' as SettingsPage, label: 'TUF', icon: 'fa-shield-alt' },
   ];
 
@@ -44,6 +49,8 @@ export const SettingsPage = () => {
       navigate('/settings/tuf');
     } else if (page === 'tokens') {
       navigate('/settings/tokens');
+    } else if (page === 'slack') {
+      navigate('/settings/slack');
     } else {
       navigate('/settings');
     }
@@ -88,6 +95,7 @@ export const SettingsPage = () => {
               <div className="mt-6">
                 {currentPage === 'users' && <UsersSettings />}
                 {currentPage === 'tokens' && <TokenSettings />}
+                {currentPage === 'slack' && <SlackSettings />}
                 {currentPage === 'tuf' && <TufSettings />}
               </div>
             </div>

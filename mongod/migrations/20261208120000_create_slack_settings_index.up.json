@@ -1,0 +1,15 @@
+[
+  {
+    "createIndexes": "slack_settings",
+    "indexes": [
+      {
+        "key": {
+          "owner": 1
+        },
+        "name": "slack_settings_owner_unique",
+        "unique": true,
+        "background": true
+      }
+    ]
+  }
+]
