@@ -62,7 +62,8 @@ func TestProcessRecordsWebhookLoadFailure(t *testing.T) {
 	assert.Contains(t, stored.AttemptLog[0].Error, "failed to load webhook")
 }
 
-// To verify: In EmitWithResult pass nil to done; the event that could not be queued is reported as queued.
+// To verify: In EmitWithResult report queued when emit returned no error; the event no webhook
+// wanted is reported as queued.
 func TestEmitWithResultReportsWhetherQueued(t *testing.T) {
 	db := mongoTestDB(t)
 	ctx := context.Background()
@@ -89,24 +90,25 @@ func TestEmitWithResultReportsWhetherQueued(t *testing.T) {
 	})
 	data := func(context.Context) (any, error) { return TufBumpFailedData{Stage: BumpStageResign}, nil }
 
-	result := func() error {
-		done := make(chan error, 1)
-		EmitWithResult(appID, EventTufBumpFailed, "", data, func(err error) { done <- err })
+	result := func(event string) bool {
+		done := make(chan bool, 1)
+		EmitWithResult(appID, event, "", data, func(queued bool) { done <- queued })
 		select {
-		case err := <-done:
-			return err
+		case queued := <-done:
+			return queued
 		case <-time.After(10 * time.Second):
 			t.Fatal("done was not called")
-			return nil
+			return false
 		}
 	}
 
-	assert.Error(t, result(), "the app is missing, so the event cannot be queued")
+	assert.False(t, result(EventTufBumpFailed), "the app is missing, so the event cannot be queued")
 
 	_, err = db.Collection("apps_meta").InsertOne(ctx, bson.M{"_id": appID, "app_name": "bump-" + appID.Hex(), "owner": "admin"})
 	require.NoError(t, err)
-	require.NoError(t, result())
+	assert.False(t, result(EventTufPublishFailed), "no webhook wants the event, so nothing is queued")
+	require.True(t, result(EventTufBumpFailed))
 	count, err := db.Collection(deliveriesCollection).CountDocuments(ctx, bson.M{"webhook_id": webhookID})
 	require.NoError(t, err)
-	assert.Equal(t, int64(1), count, "done reports nil only once the delivery is stored")
+	assert.Equal(t, int64(1), count, "done reports queued only once the delivery is stored")
 }

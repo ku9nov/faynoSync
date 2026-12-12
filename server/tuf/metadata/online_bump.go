@@ -231,9 +231,10 @@ func reportBumpFailure(ctx context.Context, redisClient *redis.Client, app bumpA
 	data.Error = webhooks.TruncateError(data.Error)
 	emitBumpFailure(app.ID, webhooks.EventTufBumpFailed, "", func(context.Context) (any, error) {
 		return data, nil
-	}, func(err error) {
-		if err != nil {
-			// Not queued: the next check reports the failure instead of waiting out the renotify period.
+	}, func(queued bool) {
+		if !queued {
+			// The next check reports the failure instead of waiting out the renotify period, so a
+			// webhook added meanwhile gets it too.
 			clearBumpFailure(context.Background(), redisClient, app)
 			return
 		}

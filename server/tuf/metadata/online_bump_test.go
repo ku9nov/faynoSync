@@ -2,7 +2,6 @@ package metadata
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -267,9 +266,18 @@ func TestExpiringOnlineRoles_PathTraversalRoleName_Refused(t *testing.T) {
 	assert.NoFileExists(t, escaped)
 }
 
+// queueBumpFailures stands in for a webhook that takes every failure event.
+func queueBumpFailures(t *testing.T) {
+	t.Helper()
+	saved := emitBumpFailure
+	emitBumpFailure = func(_ primitive.ObjectID, _, _ string, _ webhooks.DataFunc, done func(bool)) { done(true) }
+	t.Cleanup(func() { emitBumpFailure = saved })
+}
+
 // To verify: In reportBumpFailure use Set instead of SetNX; the mark's TTL is refreshed
 // by the second failure and the assertion on the stage written first fails.
 func TestBumpExpiringOnlineRoles_FailureMarkedOnceAndClearedWhenHealthy(t *testing.T) {
+	queueBumpFailures(t)
 	mr := miniredis.RunT(t)
 	mr.Set("BOOTSTRAP_admin_app", "task-1")
 	redisClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
@@ -302,15 +310,16 @@ func TestBumpExpiringOnlineRoles_FailureMarkedOnceAndClearedWhenHealthy(t *testi
 
 // To verify: In reportBumpFailure SetNX with bumpFailedRenotifyAfter; the mark of a report
 // that is not queued yet already holds for six hours. Or in holdBumpFailure use Set instead of
-// Expire; the mark a healthy check cleared comes back.
+// Expire; the mark a healthy check cleared comes back. Or hold the mark when nothing was queued;
+// it outlives a report no webhook received.
 func TestReportBumpFailure_RenotifyPeriodStartsOnceQueued(t *testing.T) {
 	mr := miniredis.RunT(t)
 	redisClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	app := bumpApp{AppName: "app", Owner: "admin", Tuf: true}
 	markKey := bumpFailedNotifiedKeyPrefix + "admin_app"
-	var done func(error)
+	var done func(bool)
 	saved := emitBumpFailure
-	emitBumpFailure = func(_ primitive.ObjectID, _, _ string, _ webhooks.DataFunc, d func(error)) { done = d }
+	emitBumpFailure = func(_ primitive.ObjectID, _, _ string, _ webhooks.DataFunc, d func(bool)) { done = d }
 	t.Cleanup(func() { emitBumpFailure = saved })
 	report := func() {
 		done = nil
@@ -320,23 +329,24 @@ func TestReportBumpFailure_RenotifyPeriodStartsOnceQueued(t *testing.T) {
 
 	report()
 	assert.LessOrEqual(t, mr.TTL(markKey), bumpFailedReserveFor, "a check that dies before queuing holds the mark only briefly")
-	done(nil)
+	done(true)
 	assert.InDelta(t, bumpFailedRenotifyAfter.Seconds(), mr.TTL(markKey).Seconds(), 1, "the renotify period starts once queued")
 
 	mr.Del(markKey)
 	report()
-	done(errors.New("insert failed"))
-	assert.False(t, mr.Exists(markKey), "a report that was not queued is released")
+	done(false)
+	assert.False(t, mr.Exists(markKey), "a report that was not queued, or that no webhook wanted, is released")
 
 	report()
 	mr.Del(markKey)
-	done(nil)
+	done(true)
 	assert.False(t, mr.Exists(markKey), "queuing does not bring back a mark a healthy check cleared meanwhile")
 }
 
 // To verify: In bumpExpiringOnlineRoles drop reportBumpFailure from the missing-bootstrap
 // branch; the mark is not set.
 func TestBumpExpiringOnlineRoles_TufAppWithoutBootstrapIsReported(t *testing.T) {
+	queueBumpFailures(t)
 	mr := miniredis.RunT(t)
 	redisClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 
