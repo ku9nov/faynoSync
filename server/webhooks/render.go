@@ -210,6 +210,7 @@ func summarize(envelope storedEnvelope) (message, error) {
 // edits as the version changes. A deleted version keeps its card, without links.
 func versionCard(envelope storedEnvelope, version VersionPayload, deleted bool) message {
 	event := envelope.Event
+	actor := envelope.Actor
 	msg := message{
 		title:            fmt.Sprintf("%s %s", envelope.App.Name, version.Version),
 		description:      version.Changelog,
@@ -226,11 +227,17 @@ func versionCard(envelope storedEnvelope, version VersionPayload, deleted bool) 
 	case deleted:
 		msg.title += " deleted"
 		msg.color = colorOrange
+		// A refresh is mostly sent by the deletion itself; an upload or publish found gone on
+		// delivery was not, and does not say who deleted the version or when.
+		if event != EventVersionDeleted && event != EventVersionUpdated {
+			actor = nil
+			msg.timestamp = time.Time{}
+		}
 		event = EventVersionDeleted
 	case version.Published:
 		msg.color = colorGreen
 	}
-	msg.footer = footerText(event, envelope.Actor)
+	msg.footer = footerText(event, actor)
 	msg.fields = append(msg.fields,
 		messageField{name: "Published", value: yesNo(version.Published), inline: true},
 		messageField{name: "Critical", value: yesNo(version.Critical), inline: true},

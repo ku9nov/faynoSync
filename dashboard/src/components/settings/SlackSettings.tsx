@@ -13,7 +13,7 @@ const formatDate = (value?: string) => {
 };
 
 export const SlackSettings: React.FC = () => {
-  const { settings, isLoading, isError, saveSettings, removeSettings } = useSlackSettingsQuery();
+  const { settings, isLoading, isError, isForbidden, saveSettings, removeSettings } = useSlackSettingsQuery();
   const { toastSuccess, toastError } = useToast();
   const [token, setToken] = useState('');
   // null until edited, so the stored default channel shows once it has loaded.
@@ -23,6 +23,9 @@ export const SlackSettings: React.FC = () => {
 
   if (isLoading) {
     return <p className="text-sm text-theme-primary opacity-70">Loading...</p>;
+  }
+  if (isForbidden) {
+    return <p className="text-sm text-theme-primary opacity-70">Only an admin can manage the Slack settings.</p>;
   }
   if (isError || !settings) {
     return <p className="text-sm text-red-300">Failed to load the Slack settings</p>;

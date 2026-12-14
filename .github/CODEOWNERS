@@ -1,0 +1,17 @@
+*                                  @ku9nov
+
+# Security-sensitive paths, listed explicitly so they stay owned when more owners are added above.
+/server/tuf/                       @ku9nov
+/server/handler/sign/              @ku9nov
+/server/handler/token/             @ku9nov
+/server/handler/download/          @ku9nov
+/server/utils/auth.go              @ku9nov
+/server/utils/session.go           @ku9nov
+/server/utils/token*.go            @ku9nov
+/server/utils/download_access.go   @ku9nov
+/server/webhooks/sealed.go         @ku9nov
+/mongod/migrations/                @ku9nov
+/.github/workflows/                @ku9nov
+/Dockerfile                        @ku9nov
+/go.mod                            @ku9nov
+/go.sum                            @ku9nov

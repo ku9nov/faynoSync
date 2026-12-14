@@ -25,6 +25,8 @@ const (
 	messageLockTTL        = messageTimeout
 	messageLockRetry      = 250 * time.Millisecond
 	maxMessageLockRetries = int(messageLockTTL/messageLockRetry) + 1
+	// Within the gap between messageTimeout and the delivery lease.
+	messageLockReleaseTimeout = 5 * time.Second
 	// messageTimeout bounds one card delivery, the lock wait included, and stays under the
 	// delivery lease: past the lease another worker would send the same delivery again.
 	messageTimeout = 45 * time.Second
@@ -119,7 +121,10 @@ func withMessageLock(ctx context.Context, rdb *redis.Client, stateKey string, fn
 		if locked {
 			// Only this holder's lock is removed: past its TTL the key may belong to another delivery.
 			defer func() {
-				if err := releaseLock.Run(context.Background(), rdb, []string{lockKey}, owner).Err(); err != nil {
+				// Not the attempt's context, which may be done by now; the TTL clears a lock this misses.
+				releaseCtx, cancel := context.WithTimeout(context.Background(), messageLockReleaseTimeout)
+				defer cancel()
+				if err := releaseLock.Run(releaseCtx, rdb, []string{lockKey}, owner).Err(); err != nil {
 					logrus.Warnf("Failed to release webhook message lock %s: %v", lockKey, err)
 				}
 			}()

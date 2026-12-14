@@ -112,3 +112,39 @@ func TestEmitWithResultReportsWhetherQueued(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), count, "done reports queued only once the delivery is stored")
 }
+
+// A delivery whose last allowed attempt never came back is closed as failed, not sent again.
+func TestExpiredLeaseAtAttemptLimitIsFailed(t *testing.T) {
+	db := mongoTestDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	expired := now.Add(-time.Second)
+	delivery := &Delivery{
+		ID: primitive.NewObjectID(), WebhookID: primitive.NewObjectID(), AppID: primitive.NewObjectID(),
+		Event: EventVersionPublished, Payload: "{}", Status: StatusDelivering, Attempts: maxAttempts,
+		LeaseUntil: &expired, AttemptLog: []Attempt{}, CreatedAt: now,
+	}
+	_, err := db.Collection(deliveriesCollection).InsertOne(ctx, delivery)
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = db.Collection(deliveriesCollection).DeleteOne(ctx, bson.M{"_id": delivery.ID}) })
+
+	for i := 0; i < 100; i++ {
+		claimed, err := claimDelivery(ctx, db, now)
+		require.NoError(t, err)
+		if claimed == nil {
+			break
+		}
+		require.NotEqual(t, delivery.ID, claimed.ID, "claimed past the attempt limit")
+	}
+
+	require.NoError(t, failAbandoned(ctx, db, now))
+	var stored Delivery
+	require.NoError(t, db.Collection(deliveriesCollection).FindOne(ctx, bson.M{"_id": delivery.ID}).Decode(&stored))
+	assert.Equal(t, StatusFailed, stored.Status)
+	assert.Equal(t, maxAttempts, stored.Attempts)
+	assert.Nil(t, stored.LeaseUntil)
+	assert.NotNil(t, stored.FinishedAt)
+	assert.NotNil(t, stored.ExpireAt)
+	require.Len(t, stored.AttemptLog, 1)
+	assert.Contains(t, stored.AttemptLog[0].Error, "outcome is unknown")
+}

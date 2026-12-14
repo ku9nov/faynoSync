@@ -294,6 +294,7 @@ func TestParseRetryAfter(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	assert.Equal(t, 30*time.Second, parseRetryAfter("30", now))
 	assert.Equal(t, 1500*time.Millisecond, parseRetryAfter("1.5", now))
+	assert.Equal(t, maxRetryAfter, parseRetryAfter("10000000000", now), "capped before it can overflow")
 	assert.Equal(t, time.Duration(0), parseRetryAfter("", now))
 	assert.Equal(t, time.Duration(0), parseRetryAfter("-3", now))
 	assert.Equal(t, time.Duration(0), parseRetryAfter("soon", now))

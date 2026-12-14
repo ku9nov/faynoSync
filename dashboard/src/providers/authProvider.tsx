@@ -1,4 +1,5 @@
 import { createContext, PropsWithChildren, useContext, useState, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { env } from '@/config/env';
 import type { ApiError } from '@/config/axios';
@@ -20,6 +21,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | null>(null);
 
 export const AuthProvider = ({ children }: PropsWithChildren) => {
+  const queryClient = useQueryClient();
   const [token, setToken] = useState<string | null>(() => {
     return localStorage.getItem('token');
   });
@@ -46,6 +48,9 @@ export const AuthProvider = ({ children }: PropsWithChildren) => {
           },
         }
       );
+      // Sign-in does not reload the page, and whoami is cached for good: drop what the previous
+      // account loaded. Here, not on logout, so no mounted query refetches without a token.
+      queryClient.clear();
       setToken(response.data.token);
     } catch (e) {
       const error = e as ApiError;

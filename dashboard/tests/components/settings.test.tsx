@@ -493,6 +493,13 @@ describe('Slack', () => {
     expect(currentLocation()).toBe('/settings/slack');
   });
 
+  it('tells a team user that Slack settings need an admin', async () => {
+    server.use(route('get', '/settings/slack', () => HttpResponse.json({ error: 'forbidden' }, { status: 403 })));
+    renderSlack();
+    expect(await screen.findByText('Only an admin can manage the Slack settings.')).toBeInTheDocument();
+    expect(screen.queryByText('Failed to load the Slack settings')).toBeNull();
+  });
+
   it('says when the saved token cannot be read', async () => {
     const problem = 'Slack bot token: a stored secret cannot be decrypted with SECRETS_ENCRYPTION_KEY; save the token again in Settings';
     server.use(route('get', '/settings/slack', () => HttpResponse.json({ ...configured, problem })));

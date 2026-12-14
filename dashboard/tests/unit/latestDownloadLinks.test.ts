@@ -114,4 +114,14 @@ describe('downloadsMarkdown', () => {
       ].join('\n'),
     );
   });
+
+  it('escapes a pipe in the package so the row keeps its cells', () => {
+    const markdown = downloadsMarkdown(collectLatestDownloads([version('1.0.0', [artifact('linux', 'amd64', '.foo|bar')])]), {
+      ...target,
+      channel: 'stable',
+    });
+    expect(markdown.split('\n')[2]).toBe(
+      '| linux | amd64 | [foo\\|bar](https://api.example.com/apps/latest?owner=admin&app_name=my+app&channel=stable&platform=linux&arch=amd64&package=foo%7Cbar) |',
+    );
+  });
 });

@@ -160,8 +160,9 @@ func (s *service) deliveryEvent(ctx context.Context, hook *Webhook, event string
 	}
 	exists, err := hasMessageOrPost(ctx, s.rdb, buildMessageStateKey(hook.ID, versionID))
 	if err != nil {
+		// Queued anyway: version.updated only edits a card it finds, so it creates none.
 		logrus.Debugf("Webhook %s: failed to check for a card of version %s: %v", hook.ID.Hex(), versionID.Hex(), err)
-		return ""
+		return EventVersionUpdated
 	}
 	if !exists {
 		return ""
@@ -273,10 +274,13 @@ func SendTest(ctx context.Context, db *mongo.Database, hook *Webhook, appName, a
 	delivery.FinishedAt = &finished
 	delivery.ExpireAt = &expire
 
-	if _, err := db.Collection(deliveriesCollection).InsertOne(ctx, delivery); err != nil {
+	// The ping has been sent: a caller who disconnects now must not cost it its history row.
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), statusOperation)
+	defer cancel()
+	if _, err := db.Collection(deliveriesCollection).InsertOne(recordCtx, delivery); err != nil {
 		return nil, err
 	}
-	setLastDelivery(ctx, db, hook.ID, delivery.Status, result.log)
+	setLastDelivery(recordCtx, db, hook.ID, delivery.Status, result.log)
 	return delivery, nil
 }
 
@@ -292,9 +296,13 @@ func RotateSecret(ctx context.Context, db *mongo.Database, id primitive.ObjectID
 	return secret, hook, nil
 }
 
+// An attempt that started earlier but finished later does not replace the newer one's outcome.
 func setLastDelivery(ctx context.Context, db *mongo.Database, webhookID primitive.ObjectID, status string, log Attempt) {
 	_, err := db.Collection(webhooksCollection).UpdateOne(ctx,
-		bson.M{"_id": webhookID},
+		bson.M{"_id": webhookID, "$or": []bson.M{
+			{"last_delivery.at": bson.M{"$exists": false}},
+			{"last_delivery.at": bson.M{"$lte": log.At}},
+		}},
 		bson.M{"$set": bson.M{"last_delivery": LastDelivery{Status: status, At: log.At, StatusCode: log.StatusCode}}},
 	)
 	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {

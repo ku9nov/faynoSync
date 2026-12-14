@@ -259,6 +259,12 @@ func TestVersionCard(t *testing.T) {
 	assert.Equal(t, colorOrange, card.color)
 	assert.Equal(t, "version.deleted · by alice", card.footer, "a refresh that finds the version gone reports the deletion")
 	assert.False(t, card.linkFiles)
+
+	envelope.Event = EventVersionPublished
+	card = versionCard(envelope, version, true)
+	assert.Equal(t, "myapp 1.2.0 deleted", card.title)
+	assert.Equal(t, "version.deleted", card.footer, "whoever published it did not delete it")
+	assert.True(t, card.timestamp.IsZero())
 }
 
 type fakeMessenger struct {

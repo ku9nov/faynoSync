@@ -73,7 +73,7 @@ export const collectLatestDownloads = (versions: AppVersion[]): LatestDownload[]
 
 export const downloadsMarkdown = (downloads: LatestDownload[], target: Omit<LinkTarget, 'platform' | 'arch' | 'pkg'>) => {
   const rows = downloads.map(
-    (d) => `| ${d.platform} | ${d.arch} | [${d.pkg}](${latestDownloadURL({ ...target, platform: d.platform, arch: d.arch, pkg: d.pkg })}) |`,
+    (d) => `| ${d.platform} | ${d.arch} | [${d.pkg.replace(/\|/g, '\\|')}](${latestDownloadURL({ ...target, platform: d.platform, arch: d.arch, pkg: d.pkg })}) |`,
   );
   return ['| Platform | Architecture | Download |', '| --- | --- | --- |', ...rows].join('\n');
 };

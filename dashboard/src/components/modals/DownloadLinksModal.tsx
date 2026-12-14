@@ -51,7 +51,7 @@ interface DownloadLinksModalProps {
 }
 
 export const DownloadLinksModal: React.FC<DownloadLinksModalProps> = ({ appName, isStrict, onClose }) => {
-  const { data: user } = useUsersQuery();
+  const { data: user, isLoading: isUserLoading, isError: isUserError } = useUsersQuery();
   const { channels } = useChannelQuery();
   const { toastSuccess, toastError } = useToast();
   const [selectedChannel, setSelectedChannel] = useState('');
@@ -107,10 +107,13 @@ export const DownloadLinksModal: React.FC<DownloadLinksModalProps> = ({ appName,
         </div>
       )}
 
-      {isLoading ? (
+      {isLoading || isUserLoading ? (
         <p className="py-6 text-center text-sm text-white/70">Loading versions...</p>
       ) : isError ? (
         <p className="py-6 text-center text-sm text-red-300">Failed to load versions</p>
+      ) : isUserError || !owner ? (
+        // Every link names the owner: without it none would resolve.
+        <p className="py-6 text-center text-sm text-red-300">Failed to load the account the links belong to</p>
       ) : downloadChannels.length === 0 ? (
         <div className="rounded-lg border border-dashed border-white/25 px-4 py-6 text-center text-sm text-white/70">
           No published installers yet. Publish a version to get its links.
@@ -138,7 +141,10 @@ export const DownloadLinksModal: React.FC<DownloadLinksModalProps> = ({ appName,
               <p className="truncate font-mono text-[11.5px] text-white/60" title={channelURL}>
                 {channelURL}
               </p>
-              <p className="text-xs text-white/50">JSON with all the links below; with a single build it redirects to it.</p>
+              <p className="text-xs text-white/50">
+                JSON with the newest version&apos;s builds for each platform and architecture; with a single build it
+                redirects to it.
+              </p>
             </div>
             <button
               type="button"
@@ -205,7 +211,7 @@ export const DownloadLinksModal: React.FC<DownloadLinksModalProps> = ({ appName,
           Latest build documentation
         </a>
         <div className="flex gap-2">
-          {!isStrict && channelDownloads.length > 0 && (
+          {!isStrict && owner && channelDownloads.length > 0 && (
             <button
               type="button"
               onClick={() => copy(downloadsMarkdown(channelDownloads, { ...target, channel }), 'Markdown table')}

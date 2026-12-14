@@ -49,7 +49,7 @@ faynoSync supports both background updates and manual update prompts, depending 
 
 It’s ideal for managing updates in Electron apps, native desktop applications, or any cross-platform software where you want full control over versioning, distribution, and update channels (e.g. stable, beta, nightly).
 
-![faynoSync dashboard: app versions by channel with staged rollout, intermediate and beta builds, and Discord, Slack and webhook notifications](https://github.com/user-attachments/assets/50d092f6-0474-460f-a6ca-3de2084e7efc)
+![faynoSync dashboard: app versions by channel with staged rollout, intermediate and beta builds, and Discord, Slack and webhook notifications](https://github.com/user-attachments/assets/39fa81c8-bd4c-4823-9d17-3b2cdc64b6ec)
 
 ---
 
@@ -88,8 +88,8 @@ It’s ideal for managing updates in Electron apps, native desktop applications,
 - The web dashboard lives in [`dashboard/`](dashboard) and is embedded into the API binary, which serves it at `/dashboard/`. Set `DASHBOARD_ENABLED=false` to turn it off.
 
 <p align="center">
-  <img width="44.6%" alt="faynoSync statistics: update adoption, staged rollout health and request trends" src="https://github.com/user-attachments/assets/3cb6bb47-5eff-4f2c-9cc9-06e073300dcc" />
-  <img width="53.4%" alt="faynoSync reports: crash and update failure reports grouped by app, version and platform" src="https://github.com/user-attachments/assets/d84d2da2-b773-4c7d-b802-2cb69c6064c1" />
+  <img width="44.6%" alt="faynoSync statistics: update adoption, staged rollout health and request trends" src="https://github.com/user-attachments/assets/753c2be5-1e76-4555-97e9-a3fa0b7de2a2" />
+  <img width="53.4%" alt="faynoSync reports: crash and update failure reports grouped by app, version and platform" src="https://github.com/user-attachments/assets/dae7a27e-2faf-4023-ac7a-ffea2765418d" />
 </p>
 
 ---

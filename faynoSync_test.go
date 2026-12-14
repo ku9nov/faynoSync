@@ -12616,6 +12616,8 @@ func TestWebhooksDiscordCardEditedInPlace(t *testing.T) {
 	createWebhook(t, authToken, appID, "ci", generic.URL+"/hooks", "generic", "version.uploaded")
 
 	versionID := uploadVersionToChannelAsAdmin(t, appName, "1.0.0", "stable")
+	stateKey := "webhook_message:" + base64.RawURLEncoding.EncodeToString([]byte(card.ID)) + ":" + base64.RawURLEncoding.EncodeToString([]byte(versionID))
+	t.Cleanup(func() { redisClient.Del(context.TODO(), stateKey) })
 
 	posted := discord.next(t)
 	assert.Equal(t, http.MethodPost, posted.method)
@@ -12629,23 +12631,9 @@ func TestWebhooksDiscordCardEditedInPlace(t *testing.T) {
 	assert.Equal(t, "version.uploaded", generic.next(t).header.Get("X-FaynoSync-Event"))
 
 	// Saved once Discord has answered, so a moment after the request arrived.
-	var stateKey string
 	require.Eventually(t, func() bool {
-		keys, err := redisClient.Keys(context.TODO(), "webhook_message:*").Result()
-		if err != nil {
-			return false
-		}
-		var states []string
-		for _, key := range keys {
-			if !strings.HasSuffix(key, ":lock") {
-				states = append(states, key)
-			}
-		}
-		if len(states) != 1 {
-			return false
-		}
-		stateKey = states[0]
-		return true
+		count, err := redisClient.Exists(context.TODO(), stateKey).Result()
+		return err == nil && count == 1
 	}, webhookWait, 50*time.Millisecond)
 	state, err := redisClient.Get(context.TODO(), stateKey).Result()
 	require.NoError(t, err)
@@ -12675,7 +12663,6 @@ func TestWebhooksDiscordCardEditedInPlace(t *testing.T) {
 	assert.Equal(t, appName+" 1.0.0 (stable) deleted", goneCard.Title)
 	assert.NotContains(t, string(gone.body), "](http")
 	// Kept until its TTL, so an event queued before the deletion edits this card instead of posting another.
-	t.Cleanup(func() { redisClient.Del(context.TODO(), stateKey) })
 	retained, err := redisClient.Get(context.TODO(), stateKey).Result()
 	require.NoError(t, err, "the card state outlives the version")
 	assert.Equal(t, state, retained)

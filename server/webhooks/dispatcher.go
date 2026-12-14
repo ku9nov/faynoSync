@@ -53,13 +53,21 @@ func (s *service) run(ctx context.Context) {
 }
 
 func (s *service) drain(ctx context.Context, slots chan struct{}) {
+	failCtx, cancel := context.WithTimeout(ctx, statusOperation)
+	err := failAbandoned(failCtx, s.db, time.Now().UTC())
+	cancel()
+	if err != nil {
+		logrus.Debugf("Webhook dispatcher failed to close abandoned deliveries: %v", err)
+	}
 	for {
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
 			return
 		}
-		delivery, err := claimDelivery(ctx, s.db, time.Now().UTC())
+		claimCtx, cancel := context.WithTimeout(ctx, statusOperation)
+		delivery, err := claimDelivery(claimCtx, s.db, time.Now().UTC())
+		cancel()
 		if err != nil || delivery == nil {
 			<-slots
 			if err != nil {
@@ -79,7 +87,7 @@ func (s *service) drain(ctx context.Context, slots chan struct{}) {
 func claimDelivery(ctx context.Context, db *mongo.Database, now time.Time) (*Delivery, error) {
 	filter := bson.M{"$or": []bson.M{
 		{"status": StatusPending, "next_attempt_at": bson.M{"$lte": now}},
-		{"status": StatusDelivering, "lease_until": bson.M{"$lte": now}},
+		{"status": StatusDelivering, "lease_until": bson.M{"$lte": now}, "attempts": bson.M{"$lt": maxAttempts}},
 	}}
 	update := bson.M{
 		"$set": bson.M{"status": StatusDelivering, "lease_until": now.Add(leaseDuration)},
@@ -100,12 +108,28 @@ func claimDelivery(ctx context.Context, db *mongo.Database, now time.Time) (*Del
 	return &delivery, nil
 }
 
+// failAbandoned closes a delivery whose last allowed attempt never came back: the worker may
+// have sent it before it stopped, and another claim would go past the attempt limit.
+func failAbandoned(ctx context.Context, db *mongo.Database, now time.Time) error {
+	_, err := db.Collection(deliveriesCollection).UpdateMany(ctx,
+		bson.M{"status": StatusDelivering, "lease_until": bson.M{"$lte": now}, "attempts": bson.M{"$gte": maxAttempts}},
+		bson.M{
+			"$set":   bson.M{"status": StatusFailed, "finished_at": now, "expire_at": now.Add(deliveryRetention)},
+			"$unset": bson.M{"lease_until": "", "next_attempt_at": ""},
+			"$push":  bson.M{"attempt_log": Attempt{At: now, Error: "the worker stopped before recording the attempt, its outcome is unknown"}},
+		},
+	)
+	return err
+}
+
 func (s *service) process(ctx context.Context, delivery *Delivery) {
 	opCtx, cancel := context.WithTimeout(ctx, statusOperation)
 	hook, err := GetWebhook(opCtx, s.db, delivery.WebhookID)
 	cancel()
 	if errors.Is(err, ErrWebhookNotFound) {
-		if _, err := s.db.Collection(deliveriesCollection).DeleteOne(ctx, bson.M{"_id": delivery.ID}); err != nil {
+		opCtx, cancel := context.WithTimeout(ctx, statusOperation)
+		defer cancel()
+		if _, err := s.db.Collection(deliveriesCollection).DeleteOne(opCtx, bson.M{"_id": delivery.ID}); err != nil {
 			logrus.Debugf("Failed to drop delivery %s of a deleted webhook: %v", delivery.ID.Hex(), err)
 		}
 		return
@@ -362,6 +386,10 @@ func parseRetryAfter(value string, now time.Time) time.Duration {
 	if seconds, err := strconv.ParseFloat(value, 64); err == nil {
 		if seconds <= 0 {
 			return 0
+		}
+		// Past the cap the conversion can overflow into a negative duration.
+		if seconds >= maxRetryAfter.Seconds() {
+			return maxRetryAfter
 		}
 		return time.Duration(seconds * float64(time.Second))
 	}
