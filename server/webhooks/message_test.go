@@ -253,14 +253,23 @@ func TestVersionCard(t *testing.T) {
 	assert.Equal(t, colorGreen, card.color)
 	assert.Len(t, card.fields, 2)
 
-	envelope.Event = EventVersionUpdated
+	envelope.Event, envelope.source = EventVersionUpdated, EventVersionDeleted
 	card = versionCard(envelope, version, true)
 	assert.Equal(t, "myapp 1.2.0 deleted", card.title)
 	assert.Equal(t, colorOrange, card.color)
-	assert.Equal(t, "version.deleted · by alice", card.footer, "a refresh that finds the version gone reports the deletion")
+	assert.Equal(t, "version.deleted · by alice", card.footer, "a refresh sent by the deletion names who deleted it")
 	assert.False(t, card.linkFiles)
 
-	envelope.Event = EventVersionPublished
+	envelope.OccurredAt = time.Date(2026, 12, 7, 15, 4, 5, 0, time.UTC)
+	for _, source := range []string{"", EventVersionPublished} {
+		envelope.source = source
+		card = versionCard(envelope, version, true)
+		assert.Equal(t, "myapp 1.2.0 deleted", card.title)
+		assert.Equal(t, "version.deleted", card.footer, "an update found gone on delivery did not delete it")
+		assert.True(t, card.timestamp.IsZero())
+	}
+
+	envelope.Event, envelope.source = EventVersionPublished, ""
 	card = versionCard(envelope, version, true)
 	assert.Equal(t, "myapp 1.2.0 deleted", card.title)
 	assert.Equal(t, "version.deleted", card.footer, "whoever published it did not delete it")

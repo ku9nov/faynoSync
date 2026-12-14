@@ -30,6 +30,8 @@ type storedEnvelope struct {
 	App        AppRef          `json:"app"`
 	Actor      *string         `json:"actor"`
 	Data       json.RawMessage `json:"data"`
+	// source is Delivery.SourceEvent; it is not part of the payload.
+	source string
 }
 
 type message struct {
@@ -227,9 +229,8 @@ func versionCard(envelope storedEnvelope, version VersionPayload, deleted bool) 
 	case deleted:
 		msg.title += " deleted"
 		msg.color = colorOrange
-		// A refresh is mostly sent by the deletion itself; an upload or publish found gone on
-		// delivery was not, and does not say who deleted the version or when.
-		if event != EventVersionDeleted && event != EventVersionUpdated {
+		// Found gone on delivery of an event that did not delete it: who did and when is unknown.
+		if event != EventVersionDeleted && envelope.source != EventVersionDeleted {
 			actor = nil
 			msg.timestamp = time.Time{}
 		}

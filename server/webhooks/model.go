@@ -68,6 +68,7 @@ type Delivery struct {
 	AppID         primitive.ObjectID `bson:"app_id"`
 	Owner         string             `bson:"owner"`
 	Event         string             `bson:"event"`
+	SourceEvent   string             `bson:"source_event,omitempty"` // the event behind a version.updated refresh
 	Payload       string             `bson:"payload"`
 	Status        string             `bson:"status"`
 	Attempts      int                `bson:"attempts"`

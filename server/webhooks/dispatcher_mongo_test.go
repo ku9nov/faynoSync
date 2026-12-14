@@ -117,16 +117,25 @@ func TestEmitWithResultReportsWhetherQueued(t *testing.T) {
 func TestExpiredLeaseAtAttemptLimitIsFailed(t *testing.T) {
 	db := mongoTestDB(t)
 	ctx := context.Background()
-	now := time.Now().UTC()
+	now := time.Now().UTC().Truncate(time.Millisecond)
 	expired := now.Add(-time.Second)
+	webhookID := primitive.NewObjectID()
+	// The previous attempt asked for a retry, so the webhook shows "retrying" until this one closes.
+	_, err := db.Collection(webhooksCollection).InsertOne(ctx, bson.M{
+		"_id": webhookID, "last_delivery": LastDelivery{Status: statusRetrying, At: now.Add(-time.Hour)},
+	})
+	require.NoError(t, err)
 	delivery := &Delivery{
-		ID: primitive.NewObjectID(), WebhookID: primitive.NewObjectID(), AppID: primitive.NewObjectID(),
+		ID: primitive.NewObjectID(), WebhookID: webhookID, AppID: primitive.NewObjectID(),
 		Event: EventVersionPublished, Payload: "{}", Status: StatusDelivering, Attempts: maxAttempts,
 		LeaseUntil: &expired, AttemptLog: []Attempt{}, CreatedAt: now,
 	}
-	_, err := db.Collection(deliveriesCollection).InsertOne(ctx, delivery)
+	_, err = db.Collection(deliveriesCollection).InsertOne(ctx, delivery)
 	require.NoError(t, err)
-	t.Cleanup(func() { _, _ = db.Collection(deliveriesCollection).DeleteOne(ctx, bson.M{"_id": delivery.ID}) })
+	t.Cleanup(func() {
+		_, _ = db.Collection(deliveriesCollection).DeleteOne(ctx, bson.M{"_id": delivery.ID})
+		_, _ = db.Collection(webhooksCollection).DeleteOne(ctx, bson.M{"_id": webhookID})
+	})
 
 	for i := 0; i < 100; i++ {
 		claimed, err := claimDelivery(ctx, db, now)
@@ -147,4 +156,10 @@ func TestExpiredLeaseAtAttemptLimitIsFailed(t *testing.T) {
 	assert.NotNil(t, stored.ExpireAt)
 	require.Len(t, stored.AttemptLog, 1)
 	assert.Contains(t, stored.AttemptLog[0].Error, "outcome is unknown")
+	assert.True(t, stored.AttemptLog[0].At.Equal(expired.Add(-leaseDuration)), "logged when the attempt was claimed")
+
+	var hook Webhook
+	require.NoError(t, db.Collection(webhooksCollection).FindOne(ctx, bson.M{"_id": webhookID}).Decode(&hook))
+	require.NotNil(t, hook.LastDelivery)
+	assert.Equal(t, StatusFailed, hook.LastDelivery.Status)
 }

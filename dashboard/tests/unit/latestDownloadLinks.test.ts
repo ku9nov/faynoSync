@@ -124,4 +124,24 @@ describe('downloadsMarkdown', () => {
       '| linux | amd64 | [foo\\|bar](https://api.example.com/apps/latest?owner=admin&app_name=my+app&channel=stable&platform=linux&arch=amd64&package=foo%7Cbar) |',
     );
   });
+
+  it('escapes brackets so the package stays the link text', () => {
+    const markdown = downloadsMarkdown(collectLatestDownloads([version('1.0.0', [artifact('linux', 'amd64', '.foo]bar')])]), {
+      ...target,
+      channel: 'stable',
+    });
+    expect(markdown.split('\n')[2]).toBe(
+      '| linux | amd64 | [foo\\]bar](https://api.example.com/apps/latest?owner=admin&app_name=my+app&channel=stable&platform=linux&arch=amd64&package=foo%5Dbar) |',
+    );
+  });
+
+  it('escapes a backslash so it cannot unescape the pipe after it', () => {
+    const markdown = downloadsMarkdown(collectLatestDownloads([version('1.0.0', [artifact('linux', 'amd64', '.a\\|b')])]), {
+      ...target,
+      channel: 'stable',
+    });
+    expect(markdown.split('\n')[2]).toBe(
+      '| linux | amd64 | [a\\\\\\|b](https://api.example.com/apps/latest?owner=admin&app_name=my+app&channel=stable&platform=linux&arch=amd64&package=a%5C%7Cb) |',
+    );
+  });
 });

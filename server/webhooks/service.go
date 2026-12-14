@@ -208,6 +208,9 @@ func (s *service) emit(event, actor string, versionID primitive.ObjectID, data D
 			logrus.Debugf("Webhook event %s for webhook %s not queued: %v", event, hook.ID.Hex(), err)
 			continue
 		}
+		if hookEvent != event {
+			delivery.SourceEvent = event
+		}
 		delivery.Status = StatusPending
 		delivery.NextAttemptAt = &now
 		docs = append(docs, delivery)

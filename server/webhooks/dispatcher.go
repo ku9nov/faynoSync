@@ -53,13 +53,13 @@ func (s *service) run(ctx context.Context) {
 }
 
 func (s *service) drain(ctx context.Context, slots chan struct{}) {
-	failCtx, cancel := context.WithTimeout(ctx, statusOperation)
-	err := failAbandoned(failCtx, s.db, time.Now().UTC())
-	cancel()
-	if err != nil {
-		logrus.Debugf("Webhook dispatcher failed to close abandoned deliveries: %v", err)
-	}
+	var swept time.Time
 	for {
+		// Also while a backlog keeps this loop from returning to the poll.
+		if time.Since(swept) >= pollInterval {
+			s.closeAbandoned(ctx)
+			swept = time.Now()
+		}
 		select {
 		case slots <- struct{}{}:
 		case <-ctx.Done():
@@ -108,18 +108,45 @@ func claimDelivery(ctx context.Context, db *mongo.Database, now time.Time) (*Del
 	return &delivery, nil
 }
 
+func (s *service) closeAbandoned(ctx context.Context) {
+	opCtx, cancel := context.WithTimeout(ctx, statusOperation)
+	defer cancel()
+	if err := failAbandoned(opCtx, s.db, time.Now().UTC()); err != nil {
+		logrus.Debugf("Webhook dispatcher failed to close abandoned deliveries: %v", err)
+	}
+}
+
 // failAbandoned closes a delivery whose last allowed attempt never came back: the worker may
 // have sent it before it stopped, and another claim would go past the attempt limit.
 func failAbandoned(ctx context.Context, db *mongo.Database, now time.Time) error {
-	_, err := db.Collection(deliveriesCollection).UpdateMany(ctx,
-		bson.M{"status": StatusDelivering, "lease_until": bson.M{"$lte": now}, "attempts": bson.M{"$gte": maxAttempts}},
-		bson.M{
-			"$set":   bson.M{"status": StatusFailed, "finished_at": now, "expire_at": now.Add(deliveryRetention)},
-			"$unset": bson.M{"lease_until": "", "next_attempt_at": ""},
-			"$push":  bson.M{"attempt_log": Attempt{At: now, Error: "the worker stopped before recording the attempt, its outcome is unknown"}},
-		},
-	)
-	return err
+	collection := db.Collection(deliveriesCollection)
+	filter := bson.M{"status": StatusDelivering, "lease_until": bson.M{"$lte": now}, "attempts": bson.M{"$gte": maxAttempts}}
+	for {
+		var delivery Delivery
+		err := collection.FindOne(ctx, filter).Decode(&delivery)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// The attempt started when it was claimed, one lease before the lease ran out.
+		log := Attempt{At: delivery.LeaseUntil.Add(-leaseDuration), Error: "the worker stopped before recording the attempt, its outcome is unknown"}
+		updated, err := collection.UpdateOne(ctx,
+			bson.M{"_id": delivery.ID, "status": StatusDelivering, "attempts": delivery.Attempts},
+			bson.M{
+				"$set":   bson.M{"status": StatusFailed, "finished_at": now, "expire_at": now.Add(deliveryRetention)},
+				"$unset": bson.M{"lease_until": "", "next_attempt_at": ""},
+				"$push":  bson.M{"attempt_log": log},
+			},
+		)
+		if err != nil {
+			return err
+		}
+		if updated.MatchedCount > 0 {
+			setLastDelivery(ctx, db, delivery.WebhookID, StatusFailed, log)
+		}
+	}
 }
 
 func (s *service) process(ctx context.Context, delivery *Delivery) {
@@ -236,6 +263,7 @@ func (s *service) deliverMessage(ctx context.Context, m messenger, hook *Webhook
 	if err := json.Unmarshal([]byte(delivery.Payload), &envelope); err != nil {
 		return permanentError(fmt.Errorf("failed to decode stored payload: %w", err))
 	}
+	envelope.source = delivery.SourceEvent
 	if !isVersionEvent(envelope.Event) {
 		msg, err := summarize(envelope)
 		if err != nil {
