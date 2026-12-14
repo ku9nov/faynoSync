@@ -19,6 +19,7 @@
 - Dashboard: Webhooks section on the app page and Settings → Slack tab.
 - Dashboard: upload and edit modals show upload progress and can be cancelled.
 - Dashboard: Download links on the app page list permanent `/apps/latest` links per channel, platform, arch and package, with the version each resolves to now; copy one or the channel as a Markdown table.
+- Dashboard: Download tokens and Webhooks sections on the app page start collapsed, with a summary in the header (token count, webhook count and failing webhooks).
 - Go 1.27.5, `golang.org/x/crypto` v0.60.0, `golang.org/x/net` v0.64.0.
 - Tests for webhooks, dashboard upload progress and download links.
 

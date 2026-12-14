@@ -663,7 +663,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         <button
           onClick={() => setShowCiCommandModal(true)}
-          className="self-start px-4 py-2 bg-theme-card text-theme-primary rounded-lg hover:bg-theme-card-hover transition-colors flex items-center gap-2"
+          className="self-start shrink-0 px-4 py-2 bg-theme-card text-theme-primary rounded-lg hover:bg-theme-card-hover transition-colors flex items-center gap-2"
         >
           <i className="fas fa-terminal"></i>
           CI command
@@ -671,7 +671,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         <button
           onClick={() => setShowDownloadLinksModal(true)}
-          className="self-start px-4 py-2 bg-theme-card text-theme-primary rounded-lg hover:bg-theme-card-hover transition-colors flex items-center gap-2"
+          className="self-start shrink-0 px-4 py-2 bg-theme-card text-theme-primary rounded-lg hover:bg-theme-card-hover transition-colors flex items-center gap-2"
         >
           <i className="fas fa-link"></i>
           Download links

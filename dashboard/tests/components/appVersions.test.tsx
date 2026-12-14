@@ -547,8 +547,11 @@ describe('download tokens (private apps)', () => {
       route('post', '/download-tokens/regenerate', () => HttpResponse.json({ app_id: 'app-2', channel_id: 'ch-2', token: 'dt_full_secret' })),
     );
     const { user } = renderApp('beta');
-    expect(await screen.findByText('Download tokens')).toBeInTheDocument();
-    expect(await screen.findByText('dt_ab…')).toBeInTheDocument();
+    const header = await screen.findByRole('button', { name: 'Download tokens 1 of 2 channels' });
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('dt_ab…')).toBeNull();
+    await user.click(header);
+    expect(screen.getByText('dt_ab…')).toBeInTheDocument();
     const nightlyRow = screen.getByText('nightly').closest('div')!.parentElement as HTMLElement;
     await user.click(within(nightlyRow).getByRole('button', { name: 'Generate' }));
     expect(await screen.findByText('dt_full_secret')).toBeInTheDocument();
@@ -568,15 +571,17 @@ describe('download tokens (private apps)', () => {
       ),
     );
     const { user } = renderApp('beta');
-    await user.click(await screen.findByRole('button', { name: 'Regenerate' }));
+    await user.click(await screen.findByRole('button', { name: /^Download tokens \d+ of/ }));
+    await user.click(screen.getByRole('button', { name: 'Regenerate' }));
     expect(confirm).toHaveBeenCalled();
     expect(callsTo('POST', '/download-tokens/regenerate')).toHaveLength(0);
   });
 
   it('skips tokens for unlisted apps', async () => {
     db.apps = db.apps.map((a) => (a.AppName === 'beta' ? { ...a, DownloadMode: 'unlisted' } : a));
-    renderApp('beta');
-    expect(await screen.findByText(/This app is unlisted/)).toBeInTheDocument();
+    const { user } = renderApp('beta');
+    await user.click(await screen.findByRole('button', { name: 'Download tokens not required' }));
+    expect(screen.getByText(/This app is unlisted/)).toBeInTheDocument();
     expect(callsTo('GET', '/download-tokens/list')).toHaveLength(0);
   });
 });

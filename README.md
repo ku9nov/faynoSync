@@ -49,7 +49,7 @@ faynoSync supports both background updates and manual update prompts, depending 
 
 It’s ideal for managing updates in Electron apps, native desktop applications, or any cross-platform software where you want full control over versioning, distribution, and update channels (e.g. stable, beta, nightly).
 
-![faynoSync dashboard: app versions by channel with staged rollout, intermediate and beta builds, and Discord, Slack and webhook notifications](https://github.com/user-attachments/assets/86f74df3-240d-4b56-9de1-e9a5f6d08dec)
+![faynoSync dashboard: app versions by channel with staged rollout, intermediate and beta builds, and Discord, Slack and webhook notifications](https://github.com/user-attachments/assets/50d092f6-0474-460f-a6ca-3de2084e7efc)
 
 ---
 

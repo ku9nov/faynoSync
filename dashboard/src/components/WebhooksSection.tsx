@@ -11,6 +11,7 @@ import { useToast } from '@/hooks/useToast';
 import { WebhookModal } from '@/components/modals/WebhookModal';
 import { WebhookSecretModal } from '@/components/modals/WebhookSecretModal';
 import { WebhookDeliveriesModal } from '@/components/modals/WebhookDeliveriesModal';
+import { CollapsibleSection } from '@/components/common/CollapsibleSection';
 import {
   ACTION_BUTTON,
   ACTION_GROUP,
@@ -19,9 +20,9 @@ import {
   ROW,
   ROW_META,
   ROW_TITLE,
-  SECTION_LABEL,
   STATUS_BADGE,
   STATUS_DOT,
+  SUMMARY_BADGE,
 } from '@/components/common/ui';
 
 interface WebhooksSectionProps {
@@ -117,135 +118,158 @@ export const WebhooksSection: React.FC<WebhooksSectionProps> = ({ appId, formatD
     );
   };
 
-  return (
-    <div className="mb-6">
-      <div className="mb-2 flex items-center gap-3">
-        <div className={`${SECTION_LABEL} flex-1`}>Webhooks</div>
-        <button
-          type="button"
-          onClick={() => setEditing('new')}
-          className={`${BTN_GHOST} flex shrink-0 items-center gap-2 px-3 py-1.5 text-xs`}
-        >
-          <i className="fas fa-plus"></i>
-          Add webhook
-        </button>
-      </div>
+  const failing = webhooks.filter((webhook) => webhook.problem || webhook.last_delivery?.status === 'failed').length;
+  const summary =
+    isLoading || isError ? undefined : (
+      <>
+        <span className={SUMMARY_BADGE}>
+          {webhooks.length === 0 ? 'none' : `${webhooks.length} ${webhooks.length === 1 ? 'webhook' : 'webhooks'}`}
+        </span>
+        {failing > 0 && (
+          <>
+            {' '}
+            <span className={`${SUMMARY_BADGE} border-red-500/45 text-red-300`}>
+              <span className={`${STATUS_DOT} bg-red-500`}></span>
+              {failing} failing
+            </span>
+          </>
+        )}
+      </>
+    );
 
-      {isLoading ? (
-        <p className="text-xs text-white/70">Loading...</p>
-      ) : isError ? (
-        <p className="text-xs text-red-300">Failed to load webhooks</p>
-      ) : webhooks.length === 0 ? (
-        <p className="text-xs text-white/60">
-          No webhooks. Send release, crash report and TUF failure events to Discord, Slack or your own endpoint.
-        </p>
-      ) : (
-        <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-          {webhooks.map((webhook) => {
-            const isPending = pendingId === webhook.id;
-            const last = webhook.last_delivery;
-            const lastStyle = last ? DELIVERY_STATUS_STYLE[last.status] : undefined;
-            return (
-              <li key={webhook.id} className={ROW}>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <p className={ROW_TITLE}>{webhook.name}</p>
-                    <span className={`${STATUS_BADGE} border-white/25 py-0.5 text-xs text-white/80`}>
-                      {webhookFormatLabel(webhook.format)}
-                    </span>
-                    {!webhook.enabled && (
-                      <span className={`${STATUS_BADGE} border-amber-500/45 py-0.5 text-xs text-amber-300`}>Disabled</span>
+  return (
+    <>
+      <CollapsibleSection
+        title="Webhooks"
+        icon="fas fa-plug"
+        summary={summary}
+        actions={
+          <button
+            type="button"
+            onClick={() => setEditing('new')}
+            className={`${BTN_GHOST} flex shrink-0 items-center gap-2 px-3 py-1.5 text-xs`}
+          >
+            <i className="fas fa-plus"></i>
+            Add webhook
+          </button>
+        }
+      >
+        {isLoading ? (
+          <p className="text-xs text-white/70">Loading...</p>
+        ) : isError ? (
+          <p className="text-xs text-red-300">Failed to load webhooks</p>
+        ) : webhooks.length === 0 ? (
+          <p className="text-xs text-white/60">
+            No webhooks. Send release, crash report and TUF failure events to Discord, Slack or your own endpoint.
+          </p>
+        ) : (
+          <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+            {webhooks.map((webhook) => {
+              const isPending = pendingId === webhook.id;
+              const last = webhook.last_delivery;
+              const lastStyle = last ? DELIVERY_STATUS_STYLE[last.status] : undefined;
+              return (
+                <li key={webhook.id} className={ROW}>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <p className={ROW_TITLE}>{webhook.name}</p>
+                      <span className={`${STATUS_BADGE} border-white/25 py-0.5 text-xs text-white/80`}>
+                        {webhookFormatLabel(webhook.format)}
+                      </span>
+                      {!webhook.enabled && (
+                        <span className={`${STATUS_BADGE} border-amber-500/45 py-0.5 text-xs text-amber-300`}>Disabled</span>
+                      )}
+                    </div>
+                    <div className={ROW_META}>
+                      {webhook.format === 'slack_bot' ? (
+                        <span className="truncate" title={webhook.channel}>
+                          {webhook.channel}
+                        </span>
+                      ) : (
+                        <span className="truncate" title={webhook.url}>
+                          {webhook.url}
+                        </span>
+                      )}
+                    </div>
+                    <div className={ROW_META}>
+                      <span>
+                        {webhook.events.length} {webhook.events.length === 1 ? 'event' : 'events'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      {last && lastStyle ? (
+                        <span className="inline-flex items-center gap-1.5" title={formatDate(last.at)}>
+                          <span className={`${STATUS_DOT} ${lastStyle.dot}`}></span>
+                          {lastStyle.label}
+                          {last.status_code ? ` (HTTP ${last.status_code})` : ''}
+                        </span>
+                      ) : (
+                        <span>No deliveries yet</span>
+                      )}
+                    </div>
+                    {webhook.problem && (
+                      <p className="mt-1 text-xs text-amber-300">
+                        {webhook.problem}
+                      </p>
                     )}
                   </div>
-                  <div className={ROW_META}>
-                    {webhook.format === 'slack_bot' ? (
-                      <span className="truncate" title={webhook.channel}>
-                        {webhook.channel}
-                      </span>
-                    ) : (
-                      <span className="truncate" title={webhook.url}>
-                        {webhook.url}
-                      </span>
-                    )}
-                  </div>
-                  <div className={ROW_META}>
-                    <span>
-                      {webhook.events.length} {webhook.events.length === 1 ? 'event' : 'events'}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    {last && lastStyle ? (
-                      <span className="inline-flex items-center gap-1.5" title={formatDate(last.at)}>
-                        <span className={`${STATUS_DOT} ${lastStyle.dot}`}></span>
-                        {lastStyle.label}
-                        {last.status_code ? ` (HTTP ${last.status_code})` : ''}
-                      </span>
-                    ) : (
-                      <span>No deliveries yet</span>
-                    )}
-                  </div>
-                  {webhook.problem && (
-                    <p className="mt-1 text-xs text-amber-300">
-                      {webhook.problem}
-                    </p>
-                  )}
-                </div>
-                <span className={ACTION_GROUP}>
-                  <button
-                    type="button"
-                    onClick={() => handleTest(webhook)}
-                    disabled={pendingId !== null}
-                    className={ICON_BUTTON}
-                    title="Send test"
-                    aria-label="Send test"
-                  >
-                    <i className={`fas ${isPending ? 'fa-spinner animate-spin' : 'fa-paper-plane'}`}></i>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLogOf(webhook)}
-                    className={ICON_BUTTON}
-                    title="Delivery log"
-                    aria-label="Delivery log"
-                  >
-                    <i className="fas fa-history"></i>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditing(webhook)}
-                    className={ICON_BUTTON}
-                    title="Edit webhook"
-                    aria-label="Edit webhook"
-                  >
-                    <i className="fas fa-pen"></i>
-                  </button>
-                  {webhook.format === 'generic' && (
+                  <span className={ACTION_GROUP}>
                     <button
                       type="button"
-                      onClick={() => handleRotate(webhook)}
+                      onClick={() => handleTest(webhook)}
                       disabled={pendingId !== null}
                       className={ICON_BUTTON}
-                      title="Rotate secret"
-                      aria-label="Rotate secret"
+                      title="Send test"
+                      aria-label="Send test"
                     >
-                      <i className="fas fa-key"></i>
+                      <i className={`fas ${isPending ? 'fa-spinner animate-spin' : 'fa-paper-plane'}`}></i>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => handleDelete(webhook)}
-                    disabled={pendingId !== null}
-                    className={`${ACTION_BUTTON} text-red-300 hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50`}
-                    title="Delete webhook"
-                    aria-label="Delete webhook"
-                  >
-                    <i className="fas fa-trash"></i>
-                  </button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                    <button
+                      type="button"
+                      onClick={() => setLogOf(webhook)}
+                      className={ICON_BUTTON}
+                      title="Delivery log"
+                      aria-label="Delivery log"
+                    >
+                      <i className="fas fa-history"></i>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(webhook)}
+                      className={ICON_BUTTON}
+                      title="Edit webhook"
+                      aria-label="Edit webhook"
+                    >
+                      <i className="fas fa-pen"></i>
+                    </button>
+                    {webhook.format === 'generic' && (
+                      <button
+                        type="button"
+                        onClick={() => handleRotate(webhook)}
+                        disabled={pendingId !== null}
+                        className={ICON_BUTTON}
+                        title="Rotate secret"
+                        aria-label="Rotate secret"
+                      >
+                        <i className="fas fa-key"></i>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(webhook)}
+                      disabled={pendingId !== null}
+                      className={`${ACTION_BUTTON} text-red-300 hover:bg-red-500/20 disabled:cursor-not-allowed disabled:opacity-50`}
+                      title="Delete webhook"
+                      aria-label="Delete webhook"
+                    >
+                      <i className="fas fa-trash"></i>
+                    </button>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </CollapsibleSection>
 
       {editing && (
         <WebhookModal
@@ -266,6 +290,6 @@ export const WebhooksSection: React.FC<WebhooksSectionProps> = ({ appId, formatD
       )}
 
       {logOf && <WebhookDeliveriesModal webhook={logOf} formatDate={formatDate} onClose={() => setLogOf(null)} />}
-    </div>
+    </>
   );
 };

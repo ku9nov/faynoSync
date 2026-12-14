@@ -6,7 +6,13 @@ import { renderWithProviders } from '../render';
 import { callsTo, db, lastCall, now, route, useFakeApi, version } from '../fakeApi';
 import { HomePage } from '@/pages/HomePage';
 
-const renderApp = () => renderWithProviders(<HomePage />, { route: '/applications/alpha', path: '/applications/:appName' });
+const renderPage = () => renderWithProviders(<HomePage />, { route: '/applications/alpha', path: '/applications/:appName' });
+
+const renderApp = async () => {
+  const rendered = renderPage();
+  await rendered.user.click(await screen.findByRole('button', { name: /^Webhooks/ }));
+  return rendered;
+};
 
 const genericHook = {
   id: 'wh-1',
@@ -86,15 +92,45 @@ beforeEach(() => {
 });
 
 describe('webhooks section', () => {
+  it('starts collapsed with a summary that counts failing webhooks', async () => {
+    withWebhooks(
+      genericHook,
+      { ...discordHook, last_delivery: { status: 'failed', at: now, status_code: 404 } },
+      { ...slackBotHook, problem: 'webhook URL cannot be read' },
+    );
+    const { user } = renderPage();
+    const header = await screen.findByRole('button', { name: 'Webhooks 3 webhooks 2 failing' });
+    expect(header).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('CI receiver')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add webhook' })).toBeInTheDocument();
+
+    await user.click(header);
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('CI receiver')).toBeInTheDocument();
+    await user.click(header);
+    expect(screen.queryByText('CI receiver')).toBeNull();
+  });
+
+  it('summarises a single webhook', async () => {
+    withWebhooks(genericHook);
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Webhooks 1 webhook' })).toBeInTheDocument();
+  });
+
+  it('says there are no webhooks while collapsed', async () => {
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Webhooks none' })).toBeInTheDocument();
+  });
+
   it('shows the empty state for the selected app', async () => {
-    renderApp();
+    await renderApp();
     expect(await screen.findByText(/No webhooks\./)).toBeInTheDocument();
     expect(lastCall('GET', '/webhooks').query.get('app_id')).toBe('app-1');
   });
 
   it('is hidden from users who may not edit the app', async () => {
     server.use(route('get', '/webhooks', () => HttpResponse.json({ error: 'forbidden' }, { status: 403 })));
-    renderApp();
+    renderPage();
     await screen.findByTitle('Version 1.0.1');
     await waitFor(() => expect(callsTo('GET', '/webhooks')).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Add webhook' })).toBeNull());
@@ -103,7 +139,7 @@ describe('webhooks section', () => {
 
   it('lists webhooks with their format, state and last delivery', async () => {
     withWebhooks(genericHook, discordHook);
-    renderApp();
+    await renderApp();
     await screen.findByText('CI receiver');
 
     const generic = rowOf('CI receiver');
@@ -129,7 +165,7 @@ describe('add webhook', () => {
         HttpResponse.json({ webhook: { ...genericHook, id: 'wh-9', name: 'CI' }, secret: 'whsec_full_secret' }, { status: 201 }),
       ),
     );
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(await screen.findByRole('button', { name: 'Add webhook' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Add webhook' });
@@ -156,7 +192,7 @@ describe('add webhook', () => {
 
   it('creates a discord webhook without a secret', async () => {
     server.use(route('post', '/webhooks', () => HttpResponse.json({ webhook: discordHook }, { status: 201 })));
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(await screen.findByRole('button', { name: 'Add webhook' }));
     const dialog = screen.getByRole('dialog', { name: 'Add webhook' });
     expect(within(dialog).getByRole('button', { name: 'Discord' })).toHaveAttribute('aria-pressed', 'true');
@@ -170,7 +206,7 @@ describe('add webhook', () => {
   });
 
   it('validates the form before sending it', async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(await screen.findByRole('button', { name: 'Add webhook' }));
     const dialog = screen.getByRole('dialog', { name: 'Add webhook' });
     const submit = within(dialog).getByRole('button', { name: 'Add webhook' });
@@ -205,7 +241,7 @@ describe('add webhook', () => {
         return HttpResponse.json({ webhook: discordHook }, { status: 201 });
       }),
     );
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(await screen.findByRole('button', { name: 'Add webhook' }));
     const dialog = screen.getByRole('dialog', { name: 'Add webhook' });
     await user.type(within(dialog).getByLabelText('Name'), 'releases');
@@ -227,7 +263,7 @@ describe('add webhook', () => {
     server.use(
       route('post', '/webhooks', () => HttpResponse.json({ error: 'destination address is not allowed' }, { status: 400 })),
     );
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(await screen.findByRole('button', { name: 'Add webhook' }));
     const dialog = screen.getByRole('dialog', { name: 'Add webhook' });
     await user.type(within(dialog).getByLabelText('Name'), 'local');
@@ -241,7 +277,7 @@ describe('add webhook', () => {
 
 describe('slack bot webhooks', () => {
   const openSlackBot = async () => {
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(await screen.findByRole('button', { name: 'Add webhook' }));
     const dialog = screen.getByRole('dialog', { name: 'Add webhook' });
     await user.click(within(dialog).getByRole('button', { name: 'Slack' }));
@@ -252,7 +288,7 @@ describe('slack bot webhooks', () => {
   it('says why a webhook cannot deliver', async () => {
     const problem = 'webhook URL: a stored secret cannot be decrypted with SECRETS_ENCRYPTION_KEY; edit the webhook and enter the URL again';
     withWebhooks({ ...discordHook, url: '', problem }, slackBotHook);
-    renderApp();
+    await renderApp();
     await screen.findByText('slack releases');
     expect(within(rowOf(discordHook.name)).getByText(problem)).toBeInTheDocument();
     expect(within(rowOf('slack releases')).queryByText(problem)).toBeNull();
@@ -260,7 +296,7 @@ describe('slack bot webhooks', () => {
 
   it('lists a slack bot webhook with its channel', async () => {
     withWebhooks(slackBotHook);
-    renderApp();
+    await renderApp();
     await screen.findByText('slack releases');
     const row = rowOf('slack releases');
     expect(within(row).getByText('Slack bot')).toBeInTheDocument();
@@ -269,7 +305,7 @@ describe('slack bot webhooks', () => {
 
   it('offers version.uploaded only to formats that edit their message', async () => {
     server.use(route('post', '/webhooks', () => HttpResponse.json({ webhook: discordHook }, { status: 201 })));
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await user.click(await screen.findByRole('button', { name: 'Add webhook' }));
     const dialog = screen.getByRole('dialog', { name: 'Add webhook' });
     await user.click(within(dialog).getByRole('checkbox', { name: /^Version uploaded/ }));
@@ -340,7 +376,7 @@ describe('slack bot webhooks', () => {
       route('get', '/settings/slack', () => HttpResponse.json(slackConfigured)),
       route('patch', '/webhooks/wh-3', () => HttpResponse.json({ webhook: slackBotHook })),
     );
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('slack releases');
     await user.click(within(rowOf('slack releases')).getByRole('button', { name: 'Edit webhook' }));
 
@@ -364,7 +400,7 @@ describe('edit webhook', () => {
   it('sends only the changed fields and keeps a masked URL', async () => {
     withWebhooks(genericHook, discordHook);
     server.use(route('patch', '/webhooks/wh-2', () => HttpResponse.json({ webhook: { ...discordHook, name: '#releases' } })));
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('releases');
     await user.click(within(rowOf('releases')).getByRole('button', { name: 'Edit webhook' }));
 
@@ -388,7 +424,7 @@ describe('edit webhook', () => {
     server.use(
       route('patch', '/webhooks/wh-1', () => HttpResponse.json({ webhook: { ...genericHook, url: '', problem, enabled: false } })),
     );
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('CI receiver');
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Edit webhook' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit webhook' });
@@ -403,7 +439,7 @@ describe('edit webhook', () => {
 
   it('prefills the URL of a generic webhook and closes without a request when nothing changed', async () => {
     withWebhooks(genericHook);
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('CI receiver');
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Edit webhook' }));
     const dialog = screen.getByRole('dialog', { name: 'Edit webhook' });
@@ -425,7 +461,7 @@ describe('webhook actions', () => {
         HttpResponse.json({ delivery: delivery('d-1', { event: 'ping', attempt_log: [{ at: now, status_code: 204, duration_ms: 5 }] }) }),
       ),
     );
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('CI receiver');
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Send test' }));
     expect(await screen.findByText('Test delivered (HTTP 204)')).toBeInTheDocument();
@@ -444,7 +480,7 @@ describe('webhook actions', () => {
         }),
       ),
     );
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('CI receiver');
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Send test' }));
     expect(await screen.findByText('Test failed: destination address is not allowed')).toBeInTheDocument();
@@ -453,7 +489,7 @@ describe('webhook actions', () => {
   it('rotates the secret only after confirmation', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     server.use(route('post', '/webhooks/wh-1/secret', () => HttpResponse.json({ webhook: genericHook, secret: 'whsec_rotated' })));
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('CI receiver');
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Rotate secret' }));
     expect(callsTo('POST', '/webhooks/wh-1/secret')).toHaveLength(0);
@@ -471,7 +507,7 @@ describe('webhook actions', () => {
     });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     server.use(route('post', '/webhooks/wh-1/secret', () => HttpResponse.json({ webhook: genericHook, secret: 'whsec_rotated' })));
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('CI receiver');
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Rotate secret' }));
     await screen.findByText('whsec_rotated');
@@ -484,7 +520,7 @@ describe('webhook actions', () => {
   it('deletes after confirmation', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     server.use(route('delete', '/webhooks/wh-1', () => HttpResponse.json({ deleted: true })));
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('CI receiver');
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Delete webhook' }));
     expect(await screen.findByText('Webhook deleted')).toBeInTheDocument();
@@ -494,7 +530,7 @@ describe('webhook actions', () => {
   it('shows the error of a failed delete', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     server.use(route('delete', '/webhooks/wh-1', () => HttpResponse.json({ error: 'webhook not found' }, { status: 404 })));
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('CI receiver');
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Delete webhook' }));
     expect(await screen.findByText('webhook not found')).toBeInTheDocument();
@@ -535,7 +571,7 @@ describe('delivery log', () => {
         });
       }),
     );
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('CI receiver');
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Delivery log' }));
 
@@ -574,7 +610,7 @@ describe('delivery log', () => {
         return HttpResponse.json({ items, total, page, limit: 20 });
       }),
     );
-    const { user } = renderApp();
+    const { user } = await renderApp();
     await screen.findByText('CI receiver');
     await user.click(within(rowOf('CI receiver')).getByRole('button', { name: 'Delivery log' }));
     const dialog = screen.getByRole('dialog', { name: 'Delivery log' });

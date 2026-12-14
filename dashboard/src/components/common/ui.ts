@@ -43,6 +43,9 @@ export const DELIVERY_STATUS_STYLE: Record<string, { label: string; badge: strin
 export const STATUS_BADGE =
   'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[13px] font-semibold bg-violet-950/50 border';
 export const STATUS_DOT = 'w-[7px] h-[7px] rounded-full shrink-0';
+// Counts in the header of a collapsed section.
+export const SUMMARY_BADGE =
+  'inline-flex items-center gap-1.5 rounded-md border border-white/20 bg-violet-950/50 px-2 py-0.5 text-[11.5px] font-medium normal-case text-white/80';
 
 export const PLATFORM_CHIP =
   'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[13px] bg-violet-950/50 border border-white/20 text-theme-primary hover:bg-violet-950/65 transition-colors';
