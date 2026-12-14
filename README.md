@@ -49,7 +49,7 @@ faynoSync supports both background updates and manual update prompts, depending 
 
 It’s ideal for managing updates in Electron apps, native desktop applications, or any cross-platform software where you want full control over versioning, distribution, and update channels (e.g. stable, beta, nightly).
 
-![demo](https://github.com/user-attachments/assets/7071cfb6-8293-4069-a0c1-b8fda70d431f)
+![faynoSync dashboard: app versions by channel with staged rollout, intermediate and beta builds, and Discord, Slack and webhook notifications](https://github.com/user-attachments/assets/86f74df3-240d-4b56-9de1-e9a5f6d08dec)
 
 ---
 
@@ -66,6 +66,9 @@ It’s ideal for managing updates in Electron apps, native desktop applications,
 | | Velopack | Cross-platform installer/updater framework |
 | | Sparkle | macOS-only installer/updater framework |
 | | Manual | Direct download without a framework-specific update feed |
+| **Notifications** | [Webhooks](https://faynosync.com/docs/webhooks) | Per-app events (version, report group, TUF failure) as HMAC-signed JSON, with retries and a delivery log |
+| | Slack | Incoming webhook, or a bot that posts one message per version and edits it |
+| | Discord | One message per version, edited on later uploads, publish and delete |
 | **Storage** | S3-Compatible | Supports multiple cloud storage providers: |
 | | AWS S3 | Amazon Web Services Simple Storage Service |
 | | Garage | Recommended local S3-compatible storage, used via the AWS SDK |
@@ -83,6 +86,11 @@ It’s ideal for managing updates in Electron apps, native desktop applications,
 
 ### 🖥️ Dashboard
 - The web dashboard lives in [`dashboard/`](dashboard) and is embedded into the API binary, which serves it at `/dashboard/`. Set `DASHBOARD_ENABLED=false` to turn it off.
+
+<p align="center">
+  <img width="44.6%" alt="faynoSync statistics: update adoption, staged rollout health and request trends" src="https://github.com/user-attachments/assets/3cb6bb47-5eff-4f2c-9cc9-06e073300dcc" />
+  <img width="53.4%" alt="faynoSync reports: crash and update failure reports grouped by app, version and platform" src="https://github.com/user-attachments/assets/d84d2da2-b773-4c7d-b802-2cb69c6064c1" />
+</p>
 
 ---
 
