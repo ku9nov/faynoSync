@@ -8,6 +8,7 @@ import { DownloadArtifactsModal } from '@/components/modals/DownloadArtifactsMod
 import { EditAppModal } from '@/components/modals/EditAppModal';
 import { DeleteAppConfirmationModal } from '@/components/modals/DeleteAppConfirmationModal';
 import { CiUploadCommandModal } from '@/components/modals/CiUploadCommandModal';
+import { DownloadLinksModal } from '@/components/modals/DownloadLinksModal';
 import { useSearchParams } from 'react-router-dom';
 import axiosInstance, { type ApiError } from '@/config/axios';
 import type { UploadRequestOptions } from '@/hooks/useUploadProgress';
@@ -164,6 +165,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [isSelectingAll, setIsSelectingAll] = React.useState(false);
   const [showBulkDeleteModal, setShowBulkDeleteModal] = React.useState(false);
   const [showCiCommandModal, setShowCiCommandModal] = React.useState(false);
+  const [showDownloadLinksModal, setShowDownloadLinksModal] = React.useState(false);
   const { toastSuccess, toastError } = useToast();
 
   const appList = React.useMemo(() => {
@@ -665,6 +667,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
         >
           <i className="fas fa-terminal"></i>
           CI command
+        </button>
+
+        <button
+          onClick={() => setShowDownloadLinksModal(true)}
+          className="self-start px-4 py-2 bg-theme-card text-theme-primary rounded-lg hover:bg-theme-card-hover transition-colors flex items-center gap-2"
+        >
+          <i className="fas fa-link"></i>
+          Download links
         </button>
 
           {appData?.Reports && (
@@ -1274,6 +1284,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
             isTuf={Boolean(appData?.Tuf)}
             isPrivate={Boolean(appData?.Private)}
             onClose={() => setShowCiCommandModal(false)}
+          />
+        )}
+
+        {showDownloadLinksModal && (
+          <DownloadLinksModal
+            appName={selectedApp}
+            isStrict={Boolean(appData?.Private) && appData?.DownloadMode !== 'unlisted'}
+            onClose={() => setShowDownloadLinksModal(false)}
           />
         )}
       </div>
