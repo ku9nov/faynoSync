@@ -5,7 +5,8 @@ import { useChannelQuery } from '@/hooks/use-query/useChannelQuery';
 import { DownloadToken, useDownloadTokensQuery } from '@/hooks/use-query/useDownloadTokensQuery';
 import { useToast } from '@/hooks/useToast';
 import { DownloadTokenModal } from '@/components/modals/DownloadTokenModal';
-import { BTN_GHOST, ROW, ROW_META, ROW_TITLE, SECTION_LABEL } from '@/components/common/ui';
+import { CollapsibleSection } from '@/components/common/CollapsibleSection';
+import { BTN_GHOST, ROW, ROW_META, ROW_TITLE, SUMMARY_BADGE } from '@/components/common/ui';
 
 interface DownloadTokensSectionProps {
   appId: string;
@@ -83,57 +84,67 @@ export const DownloadTokensSection: React.FC<DownloadTokensSectionProps> = ({ ap
   };
 
   const isLoading = isChannelsLoading || isTokensLoading;
+  const summary = isUnlisted
+    ? 'not required'
+    : isLoading || isError
+      ? undefined
+      : `${rows.filter((row) => row.token).length} of ${rows.length} ${rows.length === 1 ? 'channel' : 'channels'}`;
 
   return (
-    <div className="mb-6">
-      <div className={`${SECTION_LABEL} mb-2`}>Download tokens</div>
-      <p className="mb-3 text-xs text-white/60">
-        {isUnlisted
-          ? 'This app is unlisted: anyone with the /download link can download, so tokens are not required. Tokens are only enforced for strict apps.'
-          : 'Tokens are only enforced for strict apps. One token per channel.'}{' '}
-        Clients send the token in the <span className="font-mono text-white/80">X-Download-Token</span> header.
-      </p>
+    <>
+      <CollapsibleSection
+        title="Download tokens"
+        icon="fas fa-key"
+        summary={summary && <span className={SUMMARY_BADGE}>{summary}</span>}
+      >
+        <p className="mb-3 text-xs text-white/60">
+          {isUnlisted
+            ? 'This app is unlisted: anyone with the /download link can download, so tokens are not required. Tokens are only enforced for strict apps.'
+            : 'Tokens are only enforced for strict apps. One token per channel.'}{' '}
+          Clients send the token in the <span className="font-mono text-white/80">X-Download-Token</span> header.
+        </p>
 
-      {isUnlisted ? null : isLoading ? (
-        <p className="text-xs text-white/70">Loading...</p>
-      ) : isError ? (
-        <p className="text-xs text-red-300">Failed to load download tokens</p>
-      ) : (
-        <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-          {rows.map((row) => {
-            const isPending = pendingChannelId === row.channelId;
-            return (
-              <div key={row.channelId || NO_CHANNEL_LABEL} className={ROW}>
-                <div className="min-w-0">
-                  <p className={ROW_TITLE}>{row.channelName}</p>
-                  <div className={ROW_META}>
-                    {row.token ? (
-                      <>
-                        <span>{row.token.token_prefix}…</span>
-                        <span aria-hidden="true">·</span>
-                        <span>Updated {formatDate(row.token.updated_at)}</span>
-                      </>
-                    ) : (
-                      <span>No token</span>
-                    )}
+        {isUnlisted ? null : isLoading ? (
+          <p className="text-xs text-white/70">Loading...</p>
+        ) : isError ? (
+          <p className="text-xs text-red-300">Failed to load download tokens</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+            {rows.map((row) => {
+              const isPending = pendingChannelId === row.channelId;
+              return (
+                <div key={row.channelId || NO_CHANNEL_LABEL} className={ROW}>
+                  <div className="min-w-0">
+                    <p className={ROW_TITLE}>{row.channelName}</p>
+                    <div className={ROW_META}>
+                      {row.token ? (
+                        <>
+                          <span>{row.token.token_prefix}…</span>
+                          <span aria-hidden="true">·</span>
+                          <span>Updated {formatDate(row.token.updated_at)}</span>
+                        </>
+                      ) : (
+                        <span>No token</span>
+                      )}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRegenerate(row)}
+                    disabled={pendingChannelId !== null}
+                    className={`${BTN_GHOST} flex shrink-0 items-center gap-2 px-3 py-1.5 text-xs ${
+                      row.token ? 'border-red-400/40 text-red-300 hover:bg-red-500/20' : ''
+                    }`}
+                  >
+                    <i className={`fas ${row.token ? 'fa-sync-alt' : 'fa-key'} ${isPending ? 'animate-spin' : ''}`}></i>
+                    {isPending ? 'Working...' : row.token ? 'Regenerate' : 'Generate'}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleRegenerate(row)}
-                  disabled={pendingChannelId !== null}
-                  className={`${BTN_GHOST} flex shrink-0 items-center gap-2 px-3 py-1.5 text-xs ${
-                    row.token ? 'border-red-400/40 text-red-300 hover:bg-red-500/20' : ''
-                  }`}
-                >
-                  <i className={`fas ${row.token ? 'fa-sync-alt' : 'fa-key'} ${isPending ? 'animate-spin' : ''}`}></i>
-                  {isPending ? 'Working...' : row.token ? 'Regenerate' : 'Generate'}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        )}
+      </CollapsibleSection>
 
       {revealed && (
         <DownloadTokenModal
@@ -143,6 +154,6 @@ export const DownloadTokensSection: React.FC<DownloadTokensSectionProps> = ({ ap
           onClose={() => setRevealed(null)}
         />
       )}
-    </div>
+    </>
   );
 };

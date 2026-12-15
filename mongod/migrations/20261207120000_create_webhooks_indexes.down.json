@@ -1,0 +1,26 @@
+[
+  {
+    "dropIndexes": "webhooks",
+    "index": "webhooks_app_id"
+  },
+  {
+    "dropIndexes": "webhook_deliveries",
+    "index": "webhook_deliveries_status_next_attempt"
+  },
+  {
+    "dropIndexes": "webhook_deliveries",
+    "index": "webhook_deliveries_status_lease"
+  },
+  {
+    "dropIndexes": "webhook_deliveries",
+    "index": "webhook_deliveries_webhook_created_desc"
+  },
+  {
+    "dropIndexes": "webhook_deliveries",
+    "index": "webhook_deliveries_app_id"
+  },
+  {
+    "dropIndexes": "webhook_deliveries",
+    "index": "webhook_deliveries_expire_at_ttl"
+  }
+]

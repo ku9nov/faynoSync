@@ -1,6 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse } from 'msw';
+import type { AxiosProgressEvent } from 'axios';
+import axiosInstance from '@/config/axios';
 import { server } from '../msw';
 import { renderWithProviders } from '../render';
 import { callsTo, db, lastCall, route, useFakeApi, version } from '../fakeApi';
@@ -28,6 +30,41 @@ beforeEach(() => {
 });
 
 const fileInput = () => document.querySelector('input[type="file"]') as HTMLInputElement;
+
+const MB = 1024 * 1024;
+
+// MSW answers an XHR with one synthetic upload progress event (loaded = total) right before the
+// response, so it cannot show bytes in flight. The test takes over onUploadProgress at the axios
+// config level and reports them by hand.
+const captureUpload = () => {
+  const upload: { report?: (loaded: number, total?: number) => void; signal?: AbortSignal } = {};
+  const id = axiosInstance.interceptors.request.use((config) => {
+    const onUploadProgress = config.onUploadProgress;
+    if (onUploadProgress) {
+      config.onUploadProgress = undefined;
+      upload.signal = config.signal as AbortSignal;
+      upload.report = (loaded, total) =>
+        act(() => {
+          onUploadProgress({ loaded, total, bytes: 0, lengthComputable: total !== undefined } as AxiosProgressEvent);
+        });
+    }
+    return config;
+  });
+  onTestFinished(() => axiosInstance.interceptors.request.eject(id));
+  return upload;
+};
+
+// The response waits for release(); a request the test leaves in flight is released once it ends.
+const heldRoute = (path: string, body: Record<string, unknown>) => {
+  let release!: () => void;
+  const released = new Promise<void>((r) => { release = r; });
+  onTestFinished(() => release());
+  const handler = route('post', path, async () => {
+    await released;
+    return HttpResponse.json(body);
+  });
+  return { handler, release };
+};
 
 describe('UploadModal', () => {
   const renderUpload = () => {
@@ -146,6 +183,117 @@ describe('UploadModal', () => {
     expect(await screen.findByText(/You don't have created applications/)).toBeInTheDocument();
   });
 
+  const startUpload = async (user: UserEvent, content = 'bytes') => {
+    await pick(user, 'App name', 'alpha');
+    await user.type(screen.getByPlaceholderText('e.g., 0.0.1.0'), '2.0.0');
+    await user.upload(fileInput(), file('Setup.exe', content));
+    await user.click(screen.getByRole('button', { name: 'Upload' }));
+  };
+
+  it('shows bytes, speed and time left while sending, then closes and refreshes the list', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(0);
+    const upload = captureUpload();
+    const { handler, release } = heldRoute('/upload', { 'uploadResult.Uploaded': 'v-1' });
+    server.use(handler);
+    const { user, onClose } = renderUpload();
+    await startUpload(user);
+    await waitFor(() => expect(upload.report).toBeDefined());
+
+    const bar = screen.getByRole('progressbar', { name: 'Upload progress' });
+    expect(bar).toHaveAttribute('aria-valuenow', '0');
+    expect(screen.getByRole('status')).toHaveTextContent('Uploading files…');
+    expect(screen.getByRole('button', { name: 'Cancel upload' })).toBeEnabled();
+
+    upload.report!(1 * MB, 10 * MB);
+    expect(bar).toHaveAttribute('aria-valuenow', '10');
+    expect(screen.getByText('1.0 MB of 10.0 MB')).toBeInTheDocument();
+    expect(screen.getByText('estimating time left')).toBeInTheDocument();
+
+    vi.setSystemTime(2000);
+    upload.report!(5 * MB, 10 * MB);
+    expect(bar).toHaveAttribute('aria-valuenow', '50');
+    expect(bar).toHaveAttribute('aria-valuetext', '50%, 5.0 MB of 10.0 MB');
+    expect(screen.getByText('50%')).toBeInTheDocument();
+    expect(screen.getByText('5.0 MB of 10.0 MB')).toBeInTheDocument();
+    expect(screen.getByText('2.0 MB/s')).toBeInTheDocument();
+    expect(screen.getByText('3s left')).toBeInTheDocument();
+
+    const listFetches = callsTo('GET', '/app/list').length;
+    release();
+    expect(await screen.findByText('Files uploaded successfully!')).toBeInTheDocument();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    await waitFor(() => expect(callsTo('GET', '/app/list').length).toBeGreaterThan(listFetches));
+    expect(upload.signal!.aborted).toBe(false);
+  });
+
+  it('uses the file sizes when the browser reports no total', async () => {
+    const upload = captureUpload();
+    server.use(heldRoute('/upload', {}).handler);
+    const { user } = renderUpload();
+    await startUpload(user, 'x'.repeat(2048));
+    await waitFor(() => expect(upload.report).toBeDefined());
+    upload.report!(1024);
+    expect(screen.getByRole('progressbar', { name: 'Upload progress' })).toHaveAttribute('aria-valuenow', '50');
+    expect(screen.getByText('1.0 KB of 2.0 KB')).toBeInTheDocument();
+  });
+
+  it('cancels while sending and shows it as cancelled, not as an error', async () => {
+    const errors = vi.spyOn(console, 'error');
+    const upload = captureUpload();
+    server.use(heldRoute('/upload', {}).handler);
+    const { user, onClose } = renderUpload();
+    await startUpload(user);
+    await waitFor(() => expect(upload.report).toBeDefined());
+    upload.report!(1 * MB, 10 * MB);
+
+    await user.click(screen.getByRole('button', { name: 'Cancel upload' }));
+    expect(await screen.findByText('Upload cancelled. Nothing was saved.')).toBeInTheDocument();
+    expect(upload.signal!.aborted).toBe(true);
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.queryByText('Upload failed')).toBeNull();
+    expect(errors).not.toHaveBeenCalledWith('Upload failed:', expect.anything());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeEnabled();
+    expect(screen.getByText('Setup.exe')).toBeInTheDocument();
+  });
+
+  it('keeps Cancel and Close disabled while the server stores the files', async () => {
+    const upload = captureUpload();
+    const { handler, release } = heldRoute('/upload', { 'uploadResult.Uploaded': 'v-1' });
+    server.use(handler);
+    const { user, onClose } = renderUpload();
+    await startUpload(user);
+    await waitFor(() => expect(upload.report).toBeDefined());
+
+    upload.report!(10 * MB, 10 * MB);
+    expect(screen.getByRole('status')).toHaveTextContent('All files sent, the server is storing them…');
+    expect(screen.getByRole('progressbar', { name: 'Upload progress' })).toHaveAttribute('aria-valuenow', '100');
+    expect(screen.queryByRole('button', { name: 'Cancel upload' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+
+    release();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(upload.signal!.aborted).toBe(false);
+  });
+
+  it('closing the modal mid-upload aborts the request', async () => {
+    const upload = captureUpload();
+    server.use(heldRoute('/upload', {}).handler);
+    const { user, onClose, unmount } = renderUpload();
+    await startUpload(user);
+    await waitFor(() => expect(upload.report).toBeDefined());
+    upload.report!(1 * MB, 10 * MB);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onClose).toHaveBeenCalled();
+    // The owner unmounts the modal on close.
+    unmount();
+    expect(upload.signal!.aborted).toBe(true);
+  });
+
   it('removes a picked file', async () => {
     const { user } = renderUpload();
     await pick(user, 'App name', 'alpha');
@@ -186,6 +334,9 @@ describe('EditVersionModal', () => {
     const save = screen.getByRole('button', { name: 'Save changes' });
     await user.click(save);
     await waitFor(() => expect(save).toBeDisabled());
+    // Without files there is nothing to track: no bar, and Cancel still just closes.
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(within(editor()).getByRole('button', { name: 'Cancel' })).toBeEnabled();
     await user.click(save);
     release();
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit version 1.0.1' })).toBeNull());
@@ -484,5 +635,52 @@ describe('EditVersionModal', () => {
     expect(await screen.findByText('signer offline')).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem('tuf-history')!)[0]).toMatchObject({ operation: 'unsign', status: 'failed', version: '1.0.1' });
     expect(within(editor()).getByText('signed')).toBeInTheDocument();
+  });
+  const saveWithLinuxFile = async (user: UserEvent) => {
+    await user.upload(fileInput(), file('extra.deb', 'x'.repeat(2048)));
+    await pick(user, 'Platform', 'linux');
+    await pick(user, 'Architecture', 'amd64');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+  };
+
+  it('shows the progress of added files and cancels them as cancelled, not failed', async () => {
+    const upload = captureUpload();
+    server.use(heldRoute('/apps/update', { updatedResult: { Updated: true } }).handler);
+    const { user } = await openEditor();
+    await saveWithLinuxFile(user);
+    await waitFor(() => expect(upload.report).toBeDefined());
+
+    upload.report!(512, 2048);
+    expect(screen.getByRole('progressbar', { name: 'Upload progress' })).toHaveAttribute('aria-valuenow', '25');
+    expect(screen.getByText('512 B of 2.0 KB')).toBeInTheDocument();
+    expect(screen.getByText('Uploading…')).toBeInTheDocument();
+
+    await user.click(within(editor()).getByRole('button', { name: 'Cancel upload' }));
+    expect(await screen.findByText('Upload cancelled. Nothing was saved, the version is unchanged.')).toBeInTheDocument();
+    expect(upload.signal!.aborted).toBe(true);
+    expect(screen.queryByText('Failed to update')).toBeNull();
+    expect(screen.queryByRole('progressbar')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Edit version 1.0.1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+
+  it('keeps Cancel disabled while the server stores added files, then closes and refreshes', async () => {
+    const upload = captureUpload();
+    const { handler, release } = heldRoute('/apps/update', { updatedResult: { Updated: true } });
+    server.use(handler);
+    const { user } = await openEditor();
+    await saveWithLinuxFile(user);
+    await waitFor(() => expect(upload.report).toBeDefined());
+
+    upload.report!(2048, 2048);
+    expect(screen.getByText('All files sent, the server is storing them…')).toBeInTheDocument();
+    expect(within(editor()).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    const searches = callsTo('GET', '/search').length;
+    release();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Edit version 1.0.1' })).toBeNull());
+    expect(callsTo('GET', '/search').length).toBeGreaterThan(searches);
+    expect(lastCall('POST', '/apps/update').files).toEqual(['file:extra.deb']);
+    expect(upload.signal!.aborted).toBe(false);
   });
 });

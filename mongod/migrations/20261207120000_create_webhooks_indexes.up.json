@@ -1,0 +1,58 @@
+[
+  {
+    "createIndexes": "webhooks",
+    "indexes": [
+      {
+        "key": {
+          "app_id": 1
+        },
+        "name": "webhooks_app_id",
+        "background": true
+      }
+    ]
+  },
+  {
+    "createIndexes": "webhook_deliveries",
+    "indexes": [
+      {
+        "key": {
+          "status": 1,
+          "next_attempt_at": 1
+        },
+        "name": "webhook_deliveries_status_next_attempt",
+        "background": true
+      },
+      {
+        "key": {
+          "status": 1,
+          "lease_until": 1
+        },
+        "name": "webhook_deliveries_status_lease",
+        "background": true
+      },
+      {
+        "key": {
+          "webhook_id": 1,
+          "created_at": -1
+        },
+        "name": "webhook_deliveries_webhook_created_desc",
+        "background": true
+      },
+      {
+        "key": {
+          "app_id": 1
+        },
+        "name": "webhook_deliveries_app_id",
+        "background": true
+      },
+      {
+        "key": {
+          "expire_at": 1
+        },
+        "name": "webhook_deliveries_expire_at_ttl",
+        "expireAfterSeconds": 0,
+        "background": true
+      }
+    ]
+  }
+]

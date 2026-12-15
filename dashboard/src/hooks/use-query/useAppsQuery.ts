@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import axiosInstance from '@/config/axios';
+import type { UploadRequestOptions } from '@/hooks/useUploadProgress';
 
 export type Artifact = {
   ID: string;
@@ -146,9 +147,11 @@ export const useAppsQuery = (
   const updateAppMutation = useMutation({
     mutationFn: async ({ 
       id, 
-      data 
+      data,
+      request,
     }: { 
       id: string; 
+      request?: UploadRequestOptions;
       data: { 
         Published: boolean; 
         Critical: boolean;
@@ -191,6 +194,7 @@ export const useAppsQuery = (
       }
   
       await axiosInstance.post(`/apps/update`, formData, {
+        ...request,
         headers: {
           'Content-Type': 'multipart/form-data',
         },
@@ -257,8 +261,8 @@ export const useAppsQuery = (
     updater?: string;
     signature?: string;
     rollout?: number;
-  }) => {
-    await updateAppMutation.mutateAsync({ id, data });
+  }, request?: UploadRequestOptions) => {
+    await updateAppMutation.mutateAsync({ id, data, request });
   };
 
   const deleteApp = async (id: string) => {

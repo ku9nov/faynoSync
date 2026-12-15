@@ -22,7 +22,7 @@ type AppRepository interface {
 	DeleteVersionsByIDs(ids []primitive.ObjectID, owner string, ctx context.Context) (int64, error)
 	DeleteChannel(id primitive.ObjectID, owner string, ctx context.Context) (int64, error)
 	Upload(ctxQuery map[string]interface{}, appLink, extension string, owner string, ctx context.Context, redisClient *redis.Client, env *viper.Viper, checkAppVisibility bool) (interface{}, error)
-	UpdateSpecificApp(objID primitive.ObjectID, owner string, ctxQuery map[string]interface{}, appLink, extension string, ctx context.Context) (bool, bool, bool, error)
+	UpdateSpecificApp(objID primitive.ObjectID, owner string, ctxQuery map[string]interface{}, appLink, extension string, ctx context.Context) (VersionUpdate, error)
 	CheckLatestVersion(appName, version, channel, platform, arch string, ctx context.Context, owner string) (CheckResult, error)
 	RequiredIntermediateStep(ctx context.Context, owner, appName, channel, platform, arch, currentVersion, latestVersion string) (string, error)
 	FetchLatestVersionOfApp(appName, channel, platform, arch, packageType string, ctx context.Context, owner string) ([]model.LatestDownload, error)
@@ -56,7 +56,7 @@ type AppRepository interface {
 	RegenerateDownloadToken(appID, channelID primitive.ObjectID, requester string, ctx context.Context) (string, error)
 	ListDownloadTokens(requester string, ctx context.Context) ([]*model.DownloadTokenListItem, error)
 	GetReportContextByKey(ctx context.Context, keyValue string) (*model.ReportContext, error)
-	IncrementReportGroup(ctx context.Context, appID primitive.ObjectID, owner, hash string, app model.ReportApplication, system model.ReportSystem, event model.ReportEvent, now time.Time) error
+	IncrementReportGroup(ctx context.Context, appID primitive.ObjectID, owner, hash string, app model.ReportApplication, system model.ReportSystem, event model.ReportEvent, now time.Time) (ReportGroupChange, error)
 	IncrementReportGroupDetails(ctx context.Context, appID primitive.ObjectID, hash string, storedDelta, rejectedDelta int, now time.Time) error
 	InsertReportBlob(ctx context.Context, blob model.ReportBlob) error
 	FindExcessReportBlobs(ctx context.Context, appID primitive.ObjectID, hash string, keepN int64) ([]model.ReportBlob, error)
@@ -96,6 +96,18 @@ type Artifact struct {
 type Changelog struct {
 	Changes string
 }
+
+// VersionUpdate reports what UpdateSpecificApp changed. PublishedBefore and PublishedAfter
+// come from a single atomic update, so a publish transition is seen by one request only.
+type VersionUpdate struct {
+	Updated         bool
+	Velopack        bool
+	Sparkle         bool
+	AppID           primitive.ObjectID
+	PublishedBefore bool
+	PublishedAfter  bool
+}
+
 type CheckResult struct {
 	Found                  bool
 	Critical               bool

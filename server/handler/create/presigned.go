@@ -750,6 +750,7 @@ func CompletePresignedUpload(c *gin.Context, repository db.AppRepository, databa
 
 	fileNames := make([]string, 0, len(pending.Files))
 	var results []interface{}
+	defer func() { emitUploadEvents(repository, results, username) }()
 	for _, file := range pending.Files {
 		fileNames = append(fileNames, file.Name)
 		link := file.DownloadLink
@@ -804,7 +805,6 @@ func CompletePresignedUpload(c *gin.Context, repository db.AppRepository, databa
 	}
 	if appData, ok := results[0].(model.SpecificApp); ok {
 		c.JSON(http.StatusOK, gin.H{"uploadResult.Uploaded": appData.ID.Hex()})
-		NotifySlackForApp(repository, appData.ID, pending.Owner, rdb, env)
 	} else {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Invalid result type"})
 	}

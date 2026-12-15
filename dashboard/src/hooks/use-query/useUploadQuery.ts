@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import axiosInstance from '@/config/axios';
+import type { UploadRequestOptions } from '@/hooks/useUploadProgress';
 
 export type UploadData = {
   app_name: string;
@@ -20,7 +21,7 @@ export const useUploadQuery = () => {
   const queryClient = useQueryClient();
 
   const uploadMutation = useMutation({
-    mutationFn: async (data: UploadData) => {
+    mutationFn: async ({ data, request }: { data: UploadData; request?: UploadRequestOptions }) => {
       const formData = new FormData();
       
       data.files.forEach(file => {
@@ -44,6 +45,7 @@ export const useUploadQuery = () => {
       formData.append('data', JSON.stringify(jsonData));
 
       const response = await axiosInstance.post('/upload', formData, {
+        ...request,
         headers: {
           'Content-Type': 'multipart/form-data',
         },
@@ -56,8 +58,8 @@ export const useUploadQuery = () => {
     },
   });
 
-  const upload = async (data: UploadData) => {
-    return await uploadMutation.mutateAsync(data);
+  const upload = async (data: UploadData, request?: UploadRequestOptions) => {
+    return await uploadMutation.mutateAsync({ data, request });
   };
 
   return { upload, isLoading: uploadMutation.isPending, error: uploadMutation.error };

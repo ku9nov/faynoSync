@@ -2,6 +2,8 @@ import React, { useRef } from 'react';
 import { useBackdropClose } from '../../hooks/useBackdropClose';
 import ReactMarkdown from 'react-markdown';
 import { ModalFeedback } from './ModalFeedback';
+import { UploadProgressPanel } from './UploadProgressPanel';
+import type { UploadProgress } from '@/hooks/useUploadProgress';
 import {
   ACTION_BUTTON,
   ACTION_GROUP,
@@ -52,6 +54,9 @@ interface AdvancedModalProps {
   };
   onFilesChange?: (files: FileInfo[]) => void;
   files?: FileInfo[];
+  uploadProgress?: UploadProgress;
+  onCancelUpload?: () => void;
+  cancelledMessage?: string;
 }
 
 export const AdvancedModal: React.FC<AdvancedModalProps> = ({
@@ -71,8 +76,15 @@ export const AdvancedModal: React.FC<AdvancedModalProps> = ({
   fileUploadConfig,
   onFilesChange,
   files = [],
+  uploadProgress,
+  onCancelUpload,
+  cancelledMessage,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // While bytes are still being sent, the X aborts the upload (the owner's unmount does it); once they are all sent it must not.
+  // Backdrop and Escape stay locked for the whole upload, so a stray click cannot throw away a long one.
+  const uploading = uploadProgress?.phase === 'sending';
+  const closeLocked = isLoading && !uploading;
 
   const backdropProps = useBackdropClose(onClose, !isLoading);
 
@@ -108,13 +120,14 @@ export const AdvancedModal: React.FC<AdvancedModalProps> = ({
       <div className={`${MODAL_SURFACE} w-[500px] max-h-[80vh] overflow-y-auto relative`}>
         <ModalFeedback
           isLoading={isLoading}
+          loadingMessage={uploading ? 'Uploading…' : undefined}
           isSuccess={isSuccess}
           successMessage={successMessage}
           error={error}
         />
         <div className={MODAL_HEADER}>
           <h2 id={backdropProps['aria-labelledby']} className={MODAL_TITLE}>{title}</h2>
-          <button onClick={onClose} className={MODAL_CLOSE} disabled={isLoading} aria-label="Close">
+          <button onClick={onClose} className={MODAL_CLOSE} disabled={closeLocked} aria-label="Close">
             <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -216,15 +229,21 @@ export const AdvancedModal: React.FC<AdvancedModalProps> = ({
             </div>
           )}
 
-          <div className={MODAL_FOOTER_STICKY}>
-            <button type="button" onClick={onClose} disabled={isLoading} className={BTN_GHOST}>
-              Cancel
+          <div className={uploadProgress ? `${MODAL_FOOTER_STICKY} flex-wrap` : MODAL_FOOTER_STICKY}>
+            {uploadProgress && <UploadProgressPanel progress={uploadProgress} cancelledMessage={cancelledMessage} />}
+            <button
+              type="button"
+              onClick={uploading && onCancelUpload ? onCancelUpload : onClose}
+              disabled={closeLocked}
+              className={BTN_GHOST}
+            >
+              {uploading ? 'Cancel upload' : 'Cancel'}
             </button>
             <button type="submit" disabled={isLoading} className={`${BTN_PRIMARY} flex items-center gap-2`}>
               {isLoading ? (
                 <>
                   <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"></div>
-                  Processing...
+                  {uploading ? 'Uploading…' : 'Processing...'}
                 </>
               ) : (
                 submitButtonText

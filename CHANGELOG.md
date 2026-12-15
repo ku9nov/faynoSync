@@ -1,5 +1,32 @@
 # Changelog
 
+## v2.12.0
+
+### Upgrading from v2.11
+
+- Run `faynoSync migrate up` (new `webhooks`, `webhook_deliveries` and `slack_settings` indexes).
+- Set `SECRETS_ENCRYPTION_KEY` (32+ bytes, `openssl rand -base64 32`) and keep it: without it webhooks and the Slack bot token cannot be saved (`503`); if it changes they show as `problem` and must be entered again.
+- The env Slack bot is removed (`SLACK_ENABLE`, `SLACK_BOT_TOKEN`, `SLACK_CHANNEL` are ignored): save the token in Settings → Slack and add a `slack_bot` webhook to each app.
+- `SLACK_NOTIFICATION_TTL` is replaced by `WEBHOOKS_MESSAGE_TTL` (default `24h`).
+
+### Changes
+
+- Per-app webhooks (`/webhooks`) for version, report group and TUF failure events as signed JSON, Discord or Slack, with retries and a delivery log; private network targets need `WEBHOOKS_ALLOW_PRIVATE_NETWORKS=true`.
+- Discord and Slack bot webhooks post one message per version with artifact links and edit it on later changes.
+- Slack bot token per admin: `GET`/`PUT`/`DELETE /settings/slack`.
+- Webhook URLs, signing secrets and the Slack bot token are stored encrypted (AES-256-GCM).
+- New `version.uploaded` event (all formats except Slack incoming webhooks).
+- Dashboard: Webhooks section on the app page and Settings → Slack tab.
+- Dashboard: upload and edit modals show upload progress and can be cancelled.
+- Dashboard: Download links on the app page list permanent `/apps/latest` links per channel, platform, arch and package, with the version each resolves to now; copy one or the channel as a Markdown table.
+- Dashboard: Download tokens and Webhooks sections on the app page start collapsed, with a summary in the header (token count, webhook count and failing webhooks).
+- Go 1.27.5, `golang.org/x/crypto` v0.60.0, `golang.org/x/net` v0.64.0.
+- Tests for webhooks, dashboard upload progress and download links.
+
+### Fixed
+
+- Dashboard: the staged rollout slider no longer overlaps the edit version modal buttons.
+
 ## v2.11.0
 
 ### Changes

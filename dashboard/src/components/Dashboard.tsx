@@ -8,8 +8,10 @@ import { DownloadArtifactsModal } from '@/components/modals/DownloadArtifactsMod
 import { EditAppModal } from '@/components/modals/EditAppModal';
 import { DeleteAppConfirmationModal } from '@/components/modals/DeleteAppConfirmationModal';
 import { CiUploadCommandModal } from '@/components/modals/CiUploadCommandModal';
+import { DownloadLinksModal } from '@/components/modals/DownloadLinksModal';
 import { useSearchParams } from 'react-router-dom';
 import axiosInstance, { type ApiError } from '@/config/axios';
+import type { UploadRequestOptions } from '@/hooks/useUploadProgress';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@/hooks/useSearch.ts';
 import { useFavoriteApps } from '@/hooks/useFavoriteApps';
@@ -23,6 +25,7 @@ import { useAppDataQuery } from '@/hooks/use-query/useAppDataQuery';
 import { AppLogo } from '@/components/common/AppLogo';
 import { Dropdown } from '@/components/common/Dropdown';
 import { DownloadTokensSection } from '@/components/DownloadTokensSection';
+import { WebhooksSection } from '@/components/WebhooksSection';
 import '@/styles/cards.css';
 
 import {
@@ -162,6 +165,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [isSelectingAll, setIsSelectingAll] = React.useState(false);
   const [showBulkDeleteModal, setShowBulkDeleteModal] = React.useState(false);
   const [showCiCommandModal, setShowCiCommandModal] = React.useState(false);
+  const [showDownloadLinksModal, setShowDownloadLinksModal] = React.useState(false);
   const { toastSuccess, toastError } = useToast();
 
   const appList = React.useMemo(() => {
@@ -347,9 +351,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
     version: string;
     channel: string;
     rollout?: number;
-  }) => {
+  }, request?: UploadRequestOptions) => {
     if (selectedVersion) {
-      await updateApp(selectedVersion.ID, data);
+      await updateApp(selectedVersion.ID, data, request);
       queryClient.invalidateQueries({ queryKey: ['apps'] });
       // Force a refetch to ensure we have the latest data
       await queryClient.refetchQueries({ queryKey: ['apps'] });
@@ -659,10 +663,18 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         <button
           onClick={() => setShowCiCommandModal(true)}
-          className="self-start px-4 py-2 bg-theme-card text-theme-primary rounded-lg hover:bg-theme-card-hover transition-colors flex items-center gap-2"
+          className="self-start shrink-0 px-4 py-2 bg-theme-card text-theme-primary rounded-lg hover:bg-theme-card-hover transition-colors flex items-center gap-2"
         >
           <i className="fas fa-terminal"></i>
           CI command
+        </button>
+
+        <button
+          onClick={() => setShowDownloadLinksModal(true)}
+          className="self-start shrink-0 px-4 py-2 bg-theme-card text-theme-primary rounded-lg hover:bg-theme-card-hover transition-colors flex items-center gap-2"
+        >
+          <i className="fas fa-link"></i>
+          Download links
         </button>
 
           {appData?.Reports && (
@@ -757,6 +769,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
         {appData?.Private && appData.ID && (
           <DownloadTokensSection appId={appData.ID} downloadMode={appData.DownloadMode} formatDate={formatDate} />
         )}
+
+        {appData?.ID && <WebhooksSection key={appData.ID} appId={appData.ID} formatDate={formatDate} />}
 
         {/* Filters Section */}
         <div className="mb-6">
@@ -1270,6 +1284,14 @@ export const Dashboard: React.FC<DashboardProps> = ({
             isTuf={Boolean(appData?.Tuf)}
             isPrivate={Boolean(appData?.Private)}
             onClose={() => setShowCiCommandModal(false)}
+          />
+        )}
+
+        {showDownloadLinksModal && (
+          <DownloadLinksModal
+            appName={selectedApp}
+            isStrict={Boolean(appData?.Private) && appData?.DownloadMode !== 'unlisted'}
+            onClose={() => setShowDownloadLinksModal(false)}
           />
         )}
       </div>

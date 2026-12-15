@@ -58,6 +58,8 @@ type SpecificApp struct {
 	Owner          string             `bson:"owner"`
 	RolloutPercent *int               `bson:"rollout_percent,omitempty"`
 	RolloutSeed    string             `bson:"rollout_seed,omitempty"`
+	// Inserted is set by Upload when the call created the version rather than appending to it.
+	Inserted bool `bson:"-" json:"-"`
 }
 
 // LatestDownload is the newest published version that has matching installers

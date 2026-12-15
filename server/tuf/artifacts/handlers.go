@@ -10,6 +10,7 @@ import (
 	"faynoSync/server/model"
 	"faynoSync/server/tuf/tasks"
 	"faynoSync/server/utils"
+	"faynoSync/server/webhooks"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
@@ -107,6 +108,7 @@ func PostPublishArtifacts(c *gin.Context, redisClient *redis.Client, mongoDataba
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 		return
 	}
+	actor, _ := utils.GetUsernameFromContext(c)
 
 	var payload PublishArtifactsPayload
 	if err := c.ShouldBindJSON(&payload); err != nil {
@@ -265,6 +267,7 @@ func PostPublishArtifacts(c *gin.Context, redisClient *redis.Client, mongoDataba
 			}
 			// Update only successfully converted artifacts with failure status
 			updateAllArtifactsTUFStatus(ctx, mongoDatabase, appID, payload.Version, owner, successfullyConvertedArtifacts, false, &taskID)
+			emitTufTaskFailed(appID, actor, taskID, tasks.TaskNameAddArtifacts, payload.Version, tufArtifacts, errorMsg)
 		} else {
 			// Update only successfully converted artifacts with success status
 			updateAllArtifactsTUFStatus(ctx, mongoDatabase, appID, payload.Version, owner, successfullyConvertedArtifacts, true, &taskID)
@@ -352,6 +355,7 @@ func PostDeleteArtifacts(c *gin.Context, redisClient *redis.Client, mongoDatabas
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "Unauthorized"})
 		return
 	}
+	actor, _ := utils.GetUsernameFromContext(c)
 
 	var payload DeleteArtifactsPayload
 	if err := c.ShouldBindJSON(&payload); err != nil {
@@ -514,6 +518,7 @@ func PostDeleteArtifacts(c *gin.Context, redisClient *redis.Client, mongoDatabas
 			if err := tasks.SaveTaskStatus(redisClient, taskID, tasks.TaskStateFailure, result); err != nil {
 				logrus.Errorf("Failed to save error task status: %v", err)
 			}
+			emitTufTaskFailed(appDoc.AppID, actor, taskID, tasks.TaskNameRemoveArtifacts, payload.Version, tufArtifacts, errorMsg)
 			return
 		}
 		updateArtifactsTUFStatusToDeleted(ctx, mongoDatabase, appDoc.AppID, payload.Version, owner, artifactsToDelete, &taskID)
@@ -588,4 +593,21 @@ func updateArtifactsTUFStatusToDeleted(
 			logrus.Debugf("Successfully updated artifact TUF status to deleted: signed=false, task_id=%v, link=%s", taskID, artifact.Link)
 		}
 	}
+}
+
+func emitTufTaskFailed(appID primitive.ObjectID, actor, taskID string, task tasks.TaskName, version string, artifacts []Artifact, errorMsg string) {
+	paths := make([]string, len(artifacts))
+	for i, artifact := range artifacts {
+		paths[i] = artifact.Path
+	}
+	data := webhooks.TufPublishFailedData{
+		TaskID:    taskID,
+		Task:      string(task),
+		Version:   version,
+		Artifacts: paths,
+		Error:     webhooks.TruncateError(errorMsg),
+	}
+	webhooks.Emit(appID, webhooks.EventTufPublishFailed, actor, func(context.Context) (any, error) {
+		return data, nil
+	})
 }

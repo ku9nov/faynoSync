@@ -343,6 +343,9 @@ func (c *appRepository) DeleteDocument(collectionName string, id primitive.Objec
 		if err := c.deleteReportKeys(ctx, keyType, id); err != nil {
 			logrus.Errorf("Error deleting report keys of %s %s: %v", keyType, id.Hex(), err)
 		}
+		if keyType == "app" {
+			c.deleteAppWebhooks(ctx, id)
+		}
 
 		// Get the resource ID as a string
 		resourceID := id.Hex()
@@ -459,4 +462,18 @@ func (c *appRepository) DeleteArch(id primitive.ObjectID, owner string, ctx cont
 func (c *appRepository) DeleteApp(id primitive.ObjectID, owner string, ctx context.Context) (int64, error) {
 	var app model.App
 	return c.DeleteDocument("apps_meta", id, &app, owner, ctx)
+}
+
+// deleteAppWebhooks drops the webhooks of a deleted app and their deliveries, pending ones
+// included, so nothing more is sent on its behalf.
+func (c *appRepository) deleteAppWebhooks(ctx context.Context, appID primitive.ObjectID) {
+	database := c.client.Database(c.config.Database)
+	for _, collection := range []string{"webhooks", "webhook_deliveries"} {
+		result, err := database.Collection(collection).DeleteMany(ctx, bson.M{"app_id": appID})
+		if err != nil {
+			logrus.Debugf("Failed to delete %s of app %s: %v", collection, appID.Hex(), err)
+			continue
+		}
+		logrus.Debugf("Deleted %d %s of app %s", result.DeletedCount, collection, appID.Hex())
+	}
 }

@@ -75,6 +75,10 @@ const routes: RouteObject[] = [
     element: <RootLayout><PrivateRoute><SettingsPage /></PrivateRoute></RootLayout>,
   },
   {
+    path: '/settings/slack',
+    element: <RootLayout><PrivateRoute><SettingsPage /></PrivateRoute></RootLayout>,
+  },
+  {
     path: '/signin',
     element: <RootLayout><PublicRoute><SignInPage /></PublicRoute></RootLayout>,
   },
