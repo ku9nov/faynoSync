@@ -259,6 +259,9 @@ func buildMetaNameResolver(ctx context.Context, metaCollection *mongo.Collection
 			}
 		}
 	}
+	if err := cursor.Err(); err != nil {
+		return nil, fmt.Errorf("failed to resolve apps_meta names: %w", err)
+	}
 
 	return resolver, nil
 }

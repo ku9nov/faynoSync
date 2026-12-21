@@ -84,3 +84,46 @@ func TestDeleteSpecificArtifact_PrivateFeedRefused(t *testing.T) {
 		})
 	}
 }
+
+// A repository error used to be logged only, and the handler answered 200 with a false result.
+// To verify: In DeleteSpecificArtifactOfApp drop the 500 branch after the 409 check; test will fail (200).
+func TestDeleteSpecificArtifact_RepositoryErrorIs500(t *testing.T) {
+	f := newHandlerFixture(t, false)
+	ctx := context.Background()
+	channelID, err := f.repo.CreateChannel("stable", f.owner, f.ctx)
+	require.NoError(t, err)
+	appName := f.owner + "app"
+	id := f.createApp(t, appName)
+	versionID := primitive.NewObjectID()
+	_, err = f.db.Collection("apps").InsertOne(ctx, bson.M{
+		"_id": versionID, "app_id": id, "owner": f.owner, "version": "1.0.0", "channel_id": channelID,
+		"published": true, "updated_at": time.Now(),
+		"artifacts": bson.A{bson.M{"link": "http://storage.invalid/app.bin", "package": ".bin"}},
+	})
+	require.NoError(t, err)
+
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	data, err := json.Marshal(map[string]any{
+		"id": versionID.Hex(), "app_name": appName, "version": "1.0.0", "artifacts_to_delete": []string{"not-an-index"},
+	})
+	require.NoError(t, err)
+	require.NoError(t, mw.WriteField("data", string(data)))
+	require.NoError(t, mw.Close())
+	router := gin.New()
+	router.POST("/artifact/delete", func(c *gin.Context) {
+		c.Set("username", f.owner)
+		c.Request = c.Request.WithContext(f.ctx)
+	}, f.handler.DeleteSpecificArtifactOfApp)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/artifact/delete", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	router.ServeHTTP(w, req)
+	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+
+	var stored struct {
+		Artifacts []bson.M `bson:"artifacts"`
+	}
+	require.NoError(t, f.db.Collection("apps").FindOne(ctx, bson.M{"_id": versionID}).Decode(&stored))
+	assert.Len(t, stored.Artifacts, 1)
+}
