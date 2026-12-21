@@ -87,6 +87,12 @@ func TestPlanUploadPlacements_KeyHeldByOtherVersion(t *testing.T) {
 			conflict: "App.zip is already stored for version 1.0.0",
 		},
 		{
+			name: "key check runs when the channel has no metadata document", updater: "sparkle", channel: "beta",
+			stored: []string{"App.zip", "appcast.nightly.xml"}, feeds: []string{"appcast.nightly.xml"},
+			upload:   []string{"App.zip", "appcast.beta.xml"},
+			conflict: "App.zip is already stored for version 1.0.0",
+		},
+		{
 			name: "sparkle appcast shared by the versions of a channel", updater: "sparkle", channel: "nightly",
 			stored: []string{"App-1.0.0.zip", "appcast.nightly.xml"}, feeds: []string{"appcast.nightly.xml"},
 			upload: []string{"App-2.0.0.zip", "appcast.nightly.xml"},

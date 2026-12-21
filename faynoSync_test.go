@@ -2926,6 +2926,7 @@ func updaterFlowRouter() *gin.Engine {
 	router.POST("/upload/init", func(c *gin.Context) { h.InitPresignedUpload(c) })
 	router.POST("/upload/complete", func(c *gin.Context) { h.CompletePresignedUpload(c) })
 	router.POST("/apps/update", func(c *gin.Context) { h.UpdateSpecificApp(c) })
+	router.POST("/artifact/delete", func(c *gin.Context) { h.DeleteSpecificArtifactOfApp(c) })
 	router.DELETE("/apps/delete", func(c *gin.Context) { h.DeleteSpecificVersionOfApp(c) })
 	router.DELETE("/app/delete", func(c *gin.Context) { h.DeleteApp(c) })
 	return router
@@ -11557,6 +11558,28 @@ func TestPrivateFeedUpdaters(t *testing.T) {
 		assets := parseVelopackFeed(t, followPresigned(t, servePrivateFeed(t, "/download/"+velopackFeed, nightly)))
 		assert.Contains(t, assets, "2.0.0")
 		assert.NotContains(t, assets, "2.0.1")
+	})
+
+	// The dashboard sends no channel, platform or arch; app-wide discovery after the delete
+	// would no longer find a feed whose last package was removed, leaving it stale.
+	t.Run("deleting the last package of a feed rewrites that feed", func(t *testing.T) {
+		oid, err := primitive.ObjectIDFromHex(ids["2.0.0"])
+		require.NoError(t, err)
+		var version model.SpecificApp
+		require.NoError(t, mongoDatabase.Collection("apps").FindOne(context.Background(), bson.M{"_id": oid}).Decode(&version))
+		index := -1
+		for i, artifact := range version.Artifacts {
+			if artifact.Velopack != nil {
+				index = i
+			}
+		}
+		require.NotEqual(t, -1, index, "precondition: 2.0.0 holds the last velopack package")
+
+		payload := fmt.Sprintf(`{"id":"%s","app_name":"privatefeedapp","version":"2.0.0","artifacts_to_delete":["%d"]}`, ids["2.0.0"], index)
+		w := doUpdaterRequest(t, router, "/artifact/delete", payload, nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assets := parseVelopackFeed(t, followPresigned(t, servePrivateFeed(t, "/download/"+velopackFeed, nightly)))
+		assert.Empty(t, assets, "the feed must no longer list the deleted package")
 	})
 
 	t.Run("unlisted opens the feeds without a token", func(t *testing.T) {

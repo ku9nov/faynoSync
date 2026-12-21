@@ -208,14 +208,19 @@ func findArtifactConflict(ctx context.Context, database *mongo.Database, owner s
 	var appMeta, platformMeta, archMeta, channelMeta struct {
 		ID primitive.ObjectID `bson:"_id"`
 	}
-	lookups := []struct {
-		filter bson.D
-		target *struct {
-			ID primitive.ObjectID `bson:"_id"`
+	if err := metaCollection.FindOne(ctx, bson.D{{Key: "app_name", Value: params["app_name"]}, {Key: "owner", Value: owner}}).Decode(&appMeta); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return "", nil
 		}
-	}{
-		{bson.D{{Key: "app_name", Value: params["app_name"]}, {Key: "owner", Value: owner}}, &appMeta},
+		return "", err
 	}
+
+	// Needs only the app: a key held by another version must be refused even when a
+	// channel, platform or arch named here has no metadata document (yet).
+	if message, err := findKeyOfOtherVersion(ctx, database.Collection("apps"), appMeta.ID, owner, params["version"], files); err != nil || message != "" {
+		return message, err
+	}
+
 	// Like repository.Upload, an empty channel, platform or arch stays the nil id rather than a lookup.
 	optional := []struct {
 		key, value string
@@ -231,24 +236,12 @@ func findArtifactConflict(ctx context.Context, database *mongo.Database, owner s
 		if o.value == "" {
 			continue
 		}
-		lookups = append(lookups, struct {
-			filter bson.D
-			target *struct {
-				ID primitive.ObjectID `bson:"_id"`
-			}
-		}{bson.D{{Key: o.key, Value: o.value}, {Key: "owner", Value: owner}}, o.target})
-	}
-	for _, lookup := range lookups {
-		if err := metaCollection.FindOne(ctx, lookup.filter).Decode(lookup.target); err != nil {
+		if err := metaCollection.FindOne(ctx, bson.D{{Key: o.key, Value: o.value}, {Key: "owner", Value: owner}}).Decode(o.target); err != nil {
 			if errors.Is(err, mongo.ErrNoDocuments) {
 				return "", nil
 			}
 			return "", err
 		}
-	}
-
-	if message, err := findKeyOfOtherVersion(ctx, database.Collection("apps"), appMeta.ID, owner, params["version"], files); err != nil || message != "" {
-		return message, err
 	}
 
 	var existing model.SpecificApp
