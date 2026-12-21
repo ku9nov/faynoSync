@@ -78,6 +78,7 @@ type appMetaDoc struct {
 	ID      primitive.ObjectID `bson:"_id"`
 	AppName string             `bson:"app_name"`
 	Tuf     bool               `bson:"tuf,omitempty"`
+	Private bool               `bson:"private,omitempty"`
 }
 
 type metaIDDoc struct {

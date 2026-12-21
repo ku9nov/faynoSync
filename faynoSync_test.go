@@ -11499,6 +11499,58 @@ func TestPrivateFeedUpdaters(t *testing.T) {
 		assert.Equal(t, "blockmap 3.0.0", followPresigned(t, servePrivateFeed(t, oldBlockmap, nightly)))
 	})
 
+	sparkleAppcast := func(build, version, zip string) updaterFeedFile {
+		return updaterFeedFile{name: "appcast.nightly.xml", content: []byte(fmt.Sprintf(`<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>privatefeedapp</title>
+<item><title>%[2]s</title><sparkle:version>%[1]s</sparkle:version><sparkle:shortVersionString>%[2]s</sparkle:shortVersionString>
+<enclosure url="http://orig/%[3]s" length="100" type="application/octet-stream" sparkle:edSignature="SIG=="/></item></channel></rss>`, build, version, zip))}
+	}
+
+	// The appcast key is shared by every version of the channel, so presigned init and complete
+	// must not take it for another version's file; a reused archive name must be refused.
+	t.Run("sparkle presigned upload shares the appcast and refuses a reused archive", func(t *testing.T) {
+		zip := updaterFeedFile{name: "privatefeedapp-1.0.1.zip", content: []byte("sparkle zip payload 1.0.1")}
+		payload := `{"app_name":"privatefeedapp","version":"1.0.1","channel":"nightly","publish":true,"platform":"macos","arch":"universalArch","updater":"sparkle"}`
+		upload := presignedInitOK(t, router, payload, []updaterFeedFile{zip}, []updaterFeedFile{sparkleAppcast("2", "1.0.1", zip.name)})
+		status, body := putPresigned(t, upload, zip.name, zip.content)
+		require.Equal(t, http.StatusOK, status, body)
+		w := doPresignedComplete(t, router, authToken, upload.UploadID)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+		items := parseAppcastItems(t, followPresigned(t, servePrivateFeed(t, "/download/"+sparkleFeed, nightly)))
+		require.Contains(t, items, "1")
+		require.Contains(t, items, "2")
+		enclosure := items["2"].SelectElement("enclosure").SelectAttrValue("url", "")
+		assert.Equal(t, "sparkle zip payload 1.0.1", followPresigned(t, servePrivateFeed(t, enclosure, nightly)))
+
+		reused := updaterFeedFile{name: "privatefeedapp-1.0.0.zip", content: []byte("other bytes")}
+		payload = `{"app_name":"privatefeedapp","version":"1.0.2","channel":"nightly","publish":true,"platform":"macos","arch":"universalArch","updater":"sparkle"}`
+		feed := sparkleAppcast("3", "1.0.2", reused.name)
+		w = doPresignedInit(t, router, authToken, payload, presignedManifest([]updaterFeedFile{reused}), []updaterFeedFile{feed})
+		assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "privatefeedapp-1.0.0.zip is already stored for version 1.0.0")
+		w = doUpdaterRequest(t, router, "/upload", payload, []updaterFeedFile{feed, reused})
+		assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+
+		items = parseAppcastItems(t, followPresigned(t, servePrivateFeed(t, "/download/"+sparkleFeed, nightly)))
+		enclosure = items["1"].SelectElement("enclosure").SelectAttrValue("url", "")
+		assert.Equal(t, "sparkle zip payload", followPresigned(t, servePrivateFeed(t, enclosure, nightly)), "1.0.0 archive must keep its bytes")
+	})
+
+	t.Run("publishing toggles rematerialize the private sparkle appcast", func(t *testing.T) {
+		toggle := func(publish bool) {
+			payload := fmt.Sprintf(`{"id":"%s","app_name":"privatefeedapp","version":"1.0.0","channel":"nightly","publish":%v,"platform":"macos","arch":"universalArch"}`, ids["1.0.0"], publish)
+			w := doUpdaterRequest(t, router, "/apps/update", payload, nil)
+			require.Equal(t, http.StatusOK, w.Code, "publish=%v: %s", publish, w.Body.String())
+		}
+		toggle(false)
+		items := parseAppcastItems(t, followPresigned(t, servePrivateFeed(t, "/download/"+sparkleFeed, nightly)))
+		assert.NotContains(t, items, "1", "unpublished 1.0.0 must leave the private appcast")
+		toggle(true)
+		items = parseAppcastItems(t, followPresigned(t, servePrivateFeed(t, "/download/"+sparkleFeed, nightly)))
+		assert.Contains(t, items, "1", "republished 1.0.0 must return to the private appcast")
+	})
+
 	t.Run("deleting a version rematerializes the private velopack feed", func(t *testing.T) {
 		w := doUpdaterDelete(t, router, "/apps/delete?id="+ids["2.0.1"])
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())

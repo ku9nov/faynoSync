@@ -2,6 +2,7 @@ package delete
 
 import (
 	"context"
+	"errors"
 	db "faynoSync/mongod"
 	"faynoSync/server/handler/create"
 	"faynoSync/server/handler/info"
@@ -41,6 +42,11 @@ func hasSparkleLink(links []string) bool {
 		}
 	}
 	return false
+}
+
+// The handler's db parameter shadows the mongod package, so the check lives out here.
+func isPrivateFeedDeleteRefused(err error) bool {
+	return errors.Is(err, db.ErrPrivateFeedArtifactDelete)
 }
 
 func deleteLinksFromStorage(links []string, private bool, env *viper.Viper) []string {
@@ -344,6 +350,10 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 	links, result, err := repository.DeleteSpecificArtifactOfApp(objID, ctxQueryMap, c.Request.Context(), owner)
 	if err != nil {
 		logrus.Error(err)
+	}
+	if isPrivateFeedDeleteRefused(err) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
 	}
 	checkAppVisibility, err := utils.CheckPrivate(ctxQueryMap["app_name"].(string), owner, db, c)
 	if err != nil {

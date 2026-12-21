@@ -87,6 +87,10 @@ func (c *appRepository) DeleteVersionsByIDs(ids []primitive.ObjectID, owner stri
 	return deleteResult.DeletedCount, nil
 }
 
+// ErrPrivateFeedArtifactDelete keeps a private app's feed downloadable: /download resolves a
+// key only through an artifact record, and the rematerialized feed would be left without one.
+var ErrPrivateFeedArtifactDelete = errors.New("the update feed of a private app cannot be deleted on its own; delete the version instead")
+
 func (c *appRepository) DeleteSpecificArtifactOfApp(id primitive.ObjectID, ctxQuery map[string]interface{}, ctx context.Context, owner string) ([]string, bool, error) {
 	var appMeta appMetaDoc
 	var err error
@@ -117,6 +121,9 @@ func (c *appRepository) DeleteSpecificArtifactOfApp(id primitive.ObjectID, ctxQu
 		if artifactsToDelete, ok := ctxQuery["artifacts_to_delete"].([]string); ok {
 			for _, index := range artifactsToDelete {
 				if idx, err := strconv.Atoi(index); err == nil && idx < len(appData.Artifacts) {
+					if appMeta.Private && appData.Artifacts[idx].IsFeed {
+						return nil, false, ErrPrivateFeedArtifactDelete
+					}
 					deletedLinks = append(deletedLinks, string(appData.Artifacts[idx].Link))
 					appData.Artifacts = append(appData.Artifacts[:idx], appData.Artifacts[idx+1:]...)
 				} else {
