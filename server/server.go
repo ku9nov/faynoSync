@@ -130,6 +130,8 @@ func StartServer(config *viper.Viper) {
 
 	// Access to private artifacts is decided per app inside the handler, so the route stays outside authMiddleware.
 	router.GET("/download", handler.DownloadArtifact)
+	// Path form of the same gate: feed updaters resolve the files next to a feed relative to its URL.
+	router.GET("/download/*key", handler.DownloadArtifact)
 	router.Use(authMiddleware)
 
 	// App routes

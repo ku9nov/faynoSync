@@ -7,6 +7,7 @@ import (
 	"faynoSync/server/utils/updaters/velopack"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/sirupsen/logrus"
@@ -34,6 +35,18 @@ func FindVelopackFeed(c *gin.Context, repository db.AppRepository, database *mon
 		if !authorizeVelopackRead(c, repository, owner, app, "", channelID) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "velopack package not found"})
 			return
+		}
+		// Access is already decided above; redirecting to the /download link would check it a second time.
+		if key := utils.PrivateObjectKey(link); key != "" {
+			presigned, err := utils.GeneratePresignedURL(c, key, 15*time.Minute)
+			if err != nil {
+				logrus.Errorf("velopack package presign failed for %s/%s/%s/%s/%s: %v", owner, app, platform, arch, fileName, err)
+				if !c.Writer.Written() {
+					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate pre-signed URL"})
+				}
+				return
+			}
+			link = presigned
 		}
 		c.Redirect(http.StatusFound, link)
 		return

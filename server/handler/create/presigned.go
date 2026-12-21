@@ -421,6 +421,11 @@ func InitPresignedUpload(c *gin.Context, database *mongo.Database) {
 	if !ok {
 		return
 	}
+	channel, _ := ctxQueryMap["channel"].(string)
+	if err := updaters.ValidatePrivateFeedChannel(updaterType, channel, fileNames, checkAppVisibility); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 
 	uploadID, err := newUploadID()
 	if err != nil {

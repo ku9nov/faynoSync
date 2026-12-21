@@ -604,7 +604,7 @@ describe('CI upload command', () => {
     expect(script.textContent).toContain("API='http://localhost:3000'");
   });
 
-  it('hides public-feed updaters for private apps', async () => {
+  it('hides updaters that cannot send a download token for private apps', async () => {
     db.platforms = [{ ID: 'p', PlatformName: 'windows', Updated_at: '', Updaters: [{ type: 'squirrel_windows', default: true }] }];
     const { user } = renderApp('beta');
     await screen.findByText('Download tokens');
@@ -615,5 +615,21 @@ describe('CI upload command', () => {
     expect(screen.queryByRole('combobox', { name: 'Updater' })).toBeNull();
     expect(screen.getByText(/Every updater of this platform is unavailable for private apps/)).toBeInTheDocument();
     expect(screen.queryByText(/#!\/usr\/bin\/env bash/)).toBeNull();
+  });
+
+  it('keeps feed updaters that send a download token for private apps', async () => {
+    db.platforms = [{
+      ID: 'p', PlatformName: 'windows', Updated_at: '',
+      Updaters: [{ type: 'squirrel_windows', default: true }, { type: 'velopack', default: false }],
+    }];
+    const { user } = renderApp('beta');
+    await screen.findByText('Download tokens');
+    await user.click(screen.getByRole('button', { name: 'CI command' }));
+    await pick(user, 'Channel', 'stable');
+    await pick(user, 'Platform', 'windows');
+    await pick(user, 'Architecture', 'amd64');
+    expect(screen.queryByText(/Every updater of this platform is unavailable for private apps/)).toBeNull();
+    await pick(user, 'Updater', 'velopack');
+    expect(screen.getByText(/#!\/usr\/bin\/env bash/).textContent).toContain('--updater velopack');
   });
 });

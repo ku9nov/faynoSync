@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question / help
+    url: https://github.com/ku9nov/faynoSync/discussions/categories/q-a
+    about: Ask setup and usage questions in Discussions
+  - name: Security vulnerability
+    url: https://github.com/ku9nov/faynoSync/security/advisories/new
+    about: Report security problems privately, not in a public issue

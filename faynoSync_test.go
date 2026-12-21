@@ -11283,6 +11283,241 @@ func serveListReportBlobs(token, groupHash string) *httptest.ResponseRecorder {
 	return w
 }
 
+// ============================================================================
+// Private apps with feed updaters (sparkle, velopack, electron-builder): feeds
+// are materialized into the private bucket and read through the /download gate,
+// in the path form that feed updaters resolve sibling files against.
+// ============================================================================
+
+func privateFeedRouter() *gin.Engine {
+	router := gin.Default()
+	h := handler.NewAppHandler(client, appDB, mongoDatabase, redisClient, viper.GetBool("PERFORMANCE_MODE"))
+	router.GET("/download", func(c *gin.Context) { h.DownloadArtifact(c) })
+	router.GET("/download/*key", func(c *gin.Context) { h.DownloadArtifact(c) })
+	router.GET("/checkVersion", func(c *gin.Context) { h.FindLatestVersion(c) })
+	router.GET("/velopack/:owner/:app/:platform/:arch/*feed", func(c *gin.Context) { h.FindVelopackFeed(c) })
+	return router
+}
+
+// servePrivateFeed accepts an absolute API link too: only its path and query reach the router.
+func servePrivateFeed(t *testing.T, target string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	parsed, err := url.Parse(target)
+	require.NoError(t, err)
+	req, err := http.NewRequest("GET", parsed.RequestURI(), nil)
+	require.NoError(t, err)
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	w := httptest.NewRecorder()
+	privateFeedRouter().ServeHTTP(w, req)
+	return w
+}
+
+func followPresigned(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	require.Equal(t, http.StatusFound, w.Code, w.Body.String())
+	location := w.Header().Get("Location")
+	require.Empty(t, utils.PrivateObjectKey(location), "must redirect to storage, not to another /download hop: %s", location)
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Get(location)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, resp.StatusCode, "presigned GET %s: %s", location, body)
+	return string(body)
+}
+
+func TestPrivateFeedUpdaters(t *testing.T) {
+	const app = "privatefeedapp"
+	cleanupUpdaterApp(t, app)
+	defer cleanupUpdaterApp(t, app)
+	router := updaterFlowRouter()
+
+	w := doUpdaterRequest(t, router, "/app/create", fmt.Sprintf(`{"app": "%s", "private": "true"}`, app), nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	var created map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &created))
+	appID := created["createAppResult.Created"]
+	require.NotEmpty(t, appID)
+	t.Cleanup(func() {
+		oid, _ := primitive.ObjectIDFromHex(appID)
+		mongoDatabase.Collection("download_tokens").DeleteMany(context.Background(), bson.M{"app_id": oid})
+	})
+	mode, _ := appDownloadMode(t, appID)
+	require.Equal(t, utils.DownloadModeStrict, mode)
+
+	nightly := map[string]string{utils.DownloadTokenHeader: regenerateDownloadToken(t, appID, idNightlyChannel)}
+	stable := map[string]string{utils.DownloadTokenHeader: regenerateDownloadToken(t, appID, idStableChannel)}
+
+	ids := map[string]string{}
+	upload := func(version, platform, updater string, files []updaterFeedFile) {
+		t.Helper()
+		payload := fmt.Sprintf(`{"app_name":"%s","version":"%s","channel":"nightly","publish":true,"critical":false,"platform":"%s","arch":"universalArch","updater":"%s","changelog":"notes %s"}`,
+			app, version, platform, updater, version)
+		w := doUpdaterRequest(t, router, "/upload", payload, files)
+		require.Equal(t, http.StatusOK, w.Code, "upload %s %s: %s", updater, version, w.Body.String())
+		var resp map[string]interface{}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+		id, _ := resp["uploadResult.Uploaded"].(string)
+		require.NotEmpty(t, id)
+		ids[version] = id
+	}
+
+	upload("1.0.0", "macos", "sparkle", []updaterFeedFile{
+		{name: "appcast.nightly.xml", content: []byte(`<?xml version="1.0" standalone="yes"?>
+<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><title>privatefeedapp</title>
+<item><title>1.0.0</title><sparkle:version>1</sparkle:version><sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
+<enclosure url="http://orig/privatefeedapp-1.0.0.zip" length="100" type="application/octet-stream" sparkle:edSignature="SIG=="/></item></channel></rss>`)},
+		{name: "privatefeedapp-1.0.0.zip", content: []byte("sparkle zip payload")},
+	})
+	for _, version := range []string{"2.0.0", "2.0.1"} {
+		nupkg := fmt.Sprintf("privatefeedapp-%s-full.nupkg", version)
+		upload(version, "windows", "velopack", []updaterFeedFile{
+			{name: "releases.nightly.json", content: []byte(fmt.Sprintf(`{"Assets":[{"Type":"Full","FileName":"%s","SHA1":"a","SHA256":"b","Size":100}]}`, nupkg))},
+			{name: nupkg, content: []byte("velopack nupkg payload " + version)},
+			{name: "privatefeedapp-nightly-Setup.exe", content: []byte("velopack installer")},
+		})
+	}
+	for _, version := range []string{"3.0.0", "3.0.1"} {
+		zip := fmt.Sprintf("privatefeedapp-%s-mac.zip", version)
+		upload(version, "macosSquirrel", "electron-builder", []updaterFeedFile{
+			{name: "latest-mac.yml", content: []byte("version: " + version + "\npath: " + zip + "\n")},
+			{name: zip, content: []byte("electron zip payload " + version)},
+			{name: zip + ".blockmap", content: []byte("blockmap " + version)},
+		})
+	}
+
+	sparkleFeed := "sparkle/admin/privatefeedapp/macos/universalArch/appcast.nightly.xml"
+	velopackDir := "velopack/admin/privatefeedapp/windows/universalArch"
+	velopackFeed := velopackDir + "/releases.nightly.json"
+	feeds := []string{sparkleFeed, velopackFeed}
+
+	t.Run("feeds stay out of the public bucket", func(t *testing.T) {
+		storageClient, err := utils.NewStorageFactory(viper.GetViper()).CreateStorageClient()
+		require.NoError(t, err)
+		stat, ok := storageClient.(interface {
+			GetObjectETag(ctx context.Context, bucketName, objectKey string) (string, bool, error)
+		})
+		require.True(t, ok, "storage driver %q cannot stat objects", viper.GetString("STORAGE_DRIVER"))
+		for _, key := range append(feeds, velopackDir+"/privatefeedapp-nightly-Setup.exe") {
+			_, exists, err := stat.GetObjectETag(context.Background(), viper.GetString("S3_BUCKET_NAME"), key)
+			require.NoError(t, err)
+			assert.False(t, exists, "%s must not be in the public bucket", key)
+		}
+		for _, key := range feeds {
+			_, exists, err := stat.GetObjectETag(context.Background(), viper.GetString("S3_BUCKET_NAME_PRIVATE"), key)
+			require.NoError(t, err)
+			assert.True(t, exists, "%s must be materialized into the private bucket", key)
+		}
+		_, exists, err := stat.GetObjectETag(context.Background(), viper.GetString("S3_BUCKET_NAME_PRIVATE"), velopackDir+"/privatefeedapp-nightly-Setup.exe")
+		require.NoError(t, err)
+		assert.False(t, exists, "no flat installer copy for a private app: no artifact record could serve it")
+	})
+
+	t.Run("strict denies a missing or foreign token like an unknown key", func(t *testing.T) {
+		unknown := servePrivateFeed(t, "/download/sparkle/admin/privatefeedapp/macos/universalArch/missing.xml", nightly)
+		require.Equal(t, http.StatusNotFound, unknown.Code)
+		for _, key := range feeds {
+			for name, headers := range map[string]map[string]string{"anonymous": nil, "stable token": stable} {
+				w := servePrivateFeed(t, "/download/"+key, headers)
+				assert.Equal(t, unknown.Code, w.Code, "%s %s", name, key)
+				assert.Equal(t, unknown.Body.String(), w.Body.String(), "%s %s", name, key)
+			}
+		}
+		w := servePrivateFeed(t, "/velopack/admin/privatefeedapp/windows/universalArch/privatefeedapp-2.0.0-full.nupkg", nil)
+		assert.Equal(t, http.StatusNotFound, w.Code)
+		w = servePrivateFeed(t, "/checkVersion?app_name=privatefeedapp&version=3.0.0&channel=nightly&platform=macosSquirrel&arch=universalArch&owner=admin&updater=electron-builder", nil)
+		assert.NotEqual(t, http.StatusFound, w.Code, w.Body.String())
+	})
+
+	t.Run("sparkle appcast and its enclosure", func(t *testing.T) {
+		items := parseAppcastItems(t, followPresigned(t, servePrivateFeed(t, "/download/"+sparkleFeed, nightly)))
+		require.Contains(t, items, "1")
+		enclosure := items["1"].SelectElement("enclosure").SelectAttrValue("url", "")
+		require.NotEmpty(t, utils.PrivateObjectKey(enclosure), "enclosure must point at the /download gate: %s", enclosure)
+		assert.Equal(t, "sparkle zip payload", followPresigned(t, servePrivateFeed(t, enclosure, nightly)))
+		assert.Equal(t, http.StatusNotFound, servePrivateFeed(t, enclosure, nil).Code)
+	})
+
+	t.Run("velopack mode 1 resolves packages next to the feed", func(t *testing.T) {
+		assets := parseVelopackFeed(t, followPresigned(t, servePrivateFeed(t, "/download/"+velopackFeed+"?localVersion=2.0.0&id=privatefeedapp", nightly)))
+		require.Contains(t, assets, "2.0.0")
+		require.Contains(t, assets, "2.0.1")
+		assert.Equal(t, "velopack nupkg payload 2.0.1", followPresigned(t, servePrivateFeed(t, "/download/"+velopackDir+"/"+assets["2.0.1"].FileName, nightly)))
+	})
+
+	t.Run("velopack mode 2 presigns packages directly", func(t *testing.T) {
+		w := servePrivateFeed(t, "/velopack/admin/privatefeedapp/windows/universalArch/releases.nightly.json", nightly)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assets := parseVelopackFeed(t, w.Body.String())
+		require.Contains(t, assets, "2.0.1")
+		w = servePrivateFeed(t, "/velopack/admin/privatefeedapp/windows/universalArch/"+assets["2.0.1"].FileName, nightly)
+		assert.Equal(t, "velopack nupkg payload 2.0.1", followPresigned(t, w))
+	})
+
+	t.Run("a velopack feed named for another channel is rejected", func(t *testing.T) {
+		nupkg := updaterFeedFile{name: "privatefeedapp-2.1.0-full.nupkg", content: []byte("velopack nupkg payload 2.1.0")}
+		feed := updaterFeedFile{name: "releases.nightly.json", content: []byte(`{"Assets":[{"Type":"Full","FileName":"privatefeedapp-2.1.0-full.nupkg","SHA1":"a","SHA256":"b","Size":100}]}`)}
+		payload := `{"app_name":"privatefeedapp","version":"2.1.0","channel":"stable","publish":true,"platform":"windows","arch":"universalArch","updater":"velopack"}`
+
+		w := doUpdaterRequest(t, router, "/upload", payload, []updaterFeedFile{feed, nupkg})
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "releases.nightly.json must be releases.stable.json")
+
+		w = doPresignedInit(t, router, authToken, payload, presignedManifest([]updaterFeedFile{nupkg}), []updaterFeedFile{feed})
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "releases.nightly.json must be releases.stable.json")
+
+		update := fmt.Sprintf(`{"id":"%s","app_name":"privatefeedapp","version":"2.0.0","publish":true,"platform":"windows","arch":"universalArch","updater":"velopack"}`, ids["2.0.0"])
+		feed.name = "releases.stable.json"
+		w = doUpdaterRequest(t, router, "/apps/update", update, []updaterFeedFile{feed, {name: "privatefeedapp-2.0.0-full.nupkg", content: []byte("x")}})
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Contains(t, w.Body.String(), "releases.stable.json must be releases.nightly.json")
+	})
+
+	t.Run("electron-builder yml and siblings in path form", func(t *testing.T) {
+		w := servePrivateFeed(t, "/checkVersion?app_name=privatefeedapp&version=3.0.0&channel=nightly&platform=macosSquirrel&arch=universalArch&owner=admin&updater=electron-builder", nightly)
+		require.Equal(t, http.StatusFound, w.Code, w.Body.String())
+		yml, err := url.Parse(w.Header().Get("Location"))
+		require.NoError(t, err)
+		require.Equal(t, "/download/electron-builder/privatefeedapp-admin/3.0.1/nightly/macosSquirrel/universalArch/latest-mac.yml", yml.Path)
+
+		w = servePrivateFeed(t, "/checkVersion?app_name=privatefeedapp&version=3.0.0&channel=nightly&platform=macosSquirrel&arch=universalArch&owner=admin&updater=manual", nightly)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var response map[string]interface{}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+		assert.Equal(t, yml.String(), response["update_url_yml"])
+
+		// electron-updater: the yml with its noCache query, the installer and new blockmap next to it,
+		// and the old blockmap from the yml path with the version swapped.
+		assert.Equal(t, "version: 3.0.1\npath: privatefeedapp-3.0.1-mac.zip\n", followPresigned(t, servePrivateFeed(t, yml.String()+"?noCache=1a2b", nightly)))
+		sibling := func(name string) string { return yml.ResolveReference(&url.URL{Path: name}).String() }
+		assert.Equal(t, "electron zip payload 3.0.1", followPresigned(t, servePrivateFeed(t, sibling("privatefeedapp-3.0.1-mac.zip"), nightly)))
+		assert.Equal(t, "blockmap 3.0.1", followPresigned(t, servePrivateFeed(t, sibling("privatefeedapp-3.0.1-mac.zip.blockmap"), nightly)))
+		oldBlockmap := strings.Replace(sibling("privatefeedapp-3.0.0-mac.zip.blockmap"), "/3.0.1/", "/3.0.0/", 1)
+		assert.Equal(t, "blockmap 3.0.0", followPresigned(t, servePrivateFeed(t, oldBlockmap, nightly)))
+	})
+
+	t.Run("deleting a version rematerializes the private velopack feed", func(t *testing.T) {
+		w := doUpdaterDelete(t, router, "/apps/delete?id="+ids["2.0.1"])
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assets := parseVelopackFeed(t, followPresigned(t, servePrivateFeed(t, "/download/"+velopackFeed, nightly)))
+		assert.Contains(t, assets, "2.0.0")
+		assert.NotContains(t, assets, "2.0.1")
+	})
+
+	t.Run("unlisted opens the feeds without a token", func(t *testing.T) {
+		w := serveAppForm(t, authToken, "/app/update", fmt.Sprintf(`{"id": "%s", "app": "%s", "tuf": "false", "download_mode": "unlisted"}`, appID, app))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		for _, key := range feeds {
+			assert.NotEmpty(t, followPresigned(t, servePrivateFeed(t, "/download/"+key, nil)), key)
+		}
+		w = servePrivateFeed(t, "/download/sparkle/admin/privatefeedapp/macos/universalArch/missing.xml", nil)
+		assert.Equal(t, http.StatusNotFound, w.Code)
+	})
+}
+
 func TestReportGroupsAdminScopingAndFilters(t *testing.T) {
 	flushReportRateLimits(t)
 	key := reportKeyForApp(t, idTestappApp)

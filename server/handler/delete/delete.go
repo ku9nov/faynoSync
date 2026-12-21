@@ -27,7 +27,7 @@ const defaultMaxBulkDeleteVersions = 10
 
 func hasVelopackLink(links []string) bool {
 	for _, l := range links {
-		if strings.Contains(l, "velopack/") {
+		if strings.Contains(l, "velopack/") || strings.Contains(l, "velopack%2F") {
 			return true
 		}
 	}

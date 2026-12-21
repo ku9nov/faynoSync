@@ -185,6 +185,15 @@ func isLatestDownloadArtifact(packageType string, isFeed bool) bool {
 	return updaters.IsInstallerArtifact(packageType, isFeed)
 }
 
+// responseLink serves electron-builder files of a private app in the path form: electron-updater resolves the
+// installer and blockmaps relative to the yml, and derives the previous version's blockmap from the path.
+func responseLink(link string) string {
+	if strings.HasPrefix(utils.PrivateObjectKey(link), "electron-builder/") {
+		return utils.PrivatePathLink(link)
+	}
+	return link
+}
+
 // BuildArtifactUrls builds artifact URLs map from artifacts slice
 func BuildArtifactUrls(artifacts []db.Artifact, platform, arch string) map[string]string {
 	logrus.Debugf("Artifacts in BuildArtifactUrls: %v", artifacts)
@@ -204,7 +213,7 @@ func BuildArtifactUrls(artifacts []db.Artifact, platform, arch string) map[strin
 		}
 
 		if artifact.Link != "" && strings.Contains(artifact.Link, platform) && strings.Contains(artifact.Link, arch) {
-			urls[key] = artifact.Link
+			urls[key] = responseLink(artifact.Link)
 			if artifact.Signature != "" {
 				urls["signature"] = artifact.Signature
 			}

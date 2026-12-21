@@ -135,3 +135,42 @@ func TestDeniedDownloadMatchesUnknownKey(t *testing.T) {
 		t.Fatalf("bodies differ: denied=%q unknown=%q", deniedRecorder.Body.String(), unknownRecorder.Body.String())
 	}
 }
+
+type keyRecordingRepository struct {
+	*fakeRepository
+	keys []string
+}
+
+func (r *keyRecordingRepository) FindPrivateArtifact(ctx context.Context, key string) (*model.PrivateArtifact, error) {
+	r.keys = append(r.keys, key)
+	return r.fakeRepository.FindPrivateArtifact(ctx, key)
+}
+
+func TestDownloadRoutesResolveKey(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	repo := &keyRecordingRepository{fakeRepository: &fakeRepository{}}
+	router := gin.New()
+	router.GET("/download", func(c *gin.Context) { DownloadArtifact(c, repo) })
+	router.GET("/download/*key", func(c *gin.Context) { DownloadArtifact(c, repo) })
+
+	cases := map[string]string{
+		"/download?key=electron-builder%2Fapp-admin%2F1.0.0%2Flatest.yml":                "electron-builder/app-admin/1.0.0/latest.yml",
+		"/download/electron-builder/app-admin/1.0.0/latest.yml?noCache=1":                "electron-builder/app-admin/1.0.0/latest.yml",
+		"/download/electron-builder/app-admin/1.0.0/latest.yml?key=other":                "electron-builder/app-admin/1.0.0/latest.yml",
+		"/download/sparkle/admin/My%20App/darwin/arm64/appcast.nightly.xml":              "sparkle/admin/My App/darwin/arm64/appcast.nightly.xml",
+		"/download/velopack/admin/App/darwin/arm64/releases.nightly.json?localVersion=1": "velopack/admin/App/darwin/arm64/releases.nightly.json",
+	}
+	for target, want := range cases {
+		t.Run(target, func(t *testing.T) {
+			repo.keys = nil
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
+			if recorder.Code != http.StatusNotFound {
+				t.Fatalf("status = %d, want 404 for an unknown key", recorder.Code)
+			}
+			if len(repo.keys) != 1 || repo.keys[0] != want {
+				t.Fatalf("looked up %q, want %q", repo.keys, want)
+			}
+		})
+	}
+}

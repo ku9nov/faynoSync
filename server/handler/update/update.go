@@ -329,6 +329,11 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return
 			}
+			channel, _ := ctxQueryMap["channel"].(string)
+			if err := updaters.ValidatePrivateFeedChannel(updaterStr, channel, fileNames, checkAppVisibility); err != nil {
+				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+				return
+			}
 			if err := updaters.ValidateFiles(fileNames, updaterStr); err != nil {
 				c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 				return

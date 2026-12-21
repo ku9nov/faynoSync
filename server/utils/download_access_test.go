@@ -2,6 +2,7 @@ package utils
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -22,6 +23,36 @@ func TestPrivateObjectKey(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := PrivateObjectKey(tc.link); got != tc.want {
 				t.Fatalf("PrivateObjectKey(%q) = %q, want %q", tc.link, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPrivatePathLink(t *testing.T) {
+	key := "electron-builder/My App-acme/1.0.0/nightly/darwin/arm64/My App+1.0.0-arm64-mac.zip"
+	cases := map[string]struct {
+		link string
+		want string
+	}{
+		"private link": {
+			"https://api.example.com/download?key=" + url.QueryEscape(key),
+			"https://api.example.com/download/electron-builder/My%20App-acme/1.0.0/nightly/darwin/arm64/My%20App+1.0.0-arm64-mac.zip",
+		},
+		"api under a path prefix": {
+			"https://example.com/api/download?key=" + url.QueryEscape("a/b.yml"),
+			"https://example.com/api/download/a/b.yml",
+		},
+		"public link":     {"https://cdn.example.com/public/app.yml", "https://cdn.example.com/public/app.yml"},
+		"broken encoding": {"https://api.example.com/download?key=%zz", "https://api.example.com/download?key=%zz"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := PrivatePathLink(tc.link)
+			if got != tc.want {
+				t.Fatalf("PrivatePathLink(%q) = %q, want %q", tc.link, got, tc.want)
+			}
+			if parsed, err := url.Parse(got); err == nil && PrivateObjectKey(tc.link) != "" && parsed.Path[strings.Index(parsed.Path, "/download/")+len("/download/"):] != PrivateObjectKey(tc.link) {
+				t.Fatalf("decoded path %q does not round-trip to key %q", parsed.Path, PrivateObjectKey(tc.link))
 			}
 		})
 	}

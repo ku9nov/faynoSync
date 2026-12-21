@@ -38,9 +38,6 @@ func MaterializeSparkleForApp(ctx context.Context, database *mongo.Database, env
 }
 
 func MaterializeSparkleFeeds(ctx context.Context, database *mongo.Database, storageClient utils.StorageClient, env *viper.Viper, owner, appName string, private bool) error {
-	if skipPrivateMaterialization("sparkle appcast", owner, appName, private) {
-		return nil
-	}
 	tuples, err := discoverSparkleTuples(ctx, database, owner, appName)
 	if err != nil {
 		return err
@@ -49,7 +46,7 @@ func MaterializeSparkleFeeds(ctx context.Context, database *mongo.Database, stor
 		logrus.Debugf("No sparkle versions for %s/%s, skipping appcast materialization", owner, appName)
 		return nil
 	}
-	return materializeSparkleKeys(ctx, database, storageClient, env, owner, appName, tuples)
+	return materializeSparkleKeys(ctx, database, storageClient, env, owner, appName, tuples, private)
 }
 
 func MaterializeSparkleForTuples(ctx context.Context, database *mongo.Database, env *viper.Viper, owner, appName string, tuples []FeedTuple, private bool) {
@@ -73,18 +70,15 @@ func MaterializeSparkleForTuplesOrFull(ctx context.Context, database *mongo.Data
 }
 
 func MaterializeSparkleFeedsForTuples(ctx context.Context, database *mongo.Database, storageClient utils.StorageClient, env *viper.Viper, owner, appName string, tuples []FeedTuple, private bool) error {
-	if skipPrivateMaterialization("sparkle appcast", owner, appName, private) {
-		return nil
-	}
 	keys := sparkleKeysFromTuples(tuples)
 	if len(keys) == 0 {
 		return nil
 	}
-	return materializeSparkleKeys(ctx, database, storageClient, env, owner, appName, keys)
+	return materializeSparkleKeys(ctx, database, storageClient, env, owner, appName, keys, private)
 }
 
-func materializeSparkleKeys(ctx context.Context, database *mongo.Database, storageClient utils.StorageClient, env *viper.Viper, owner, appName string, keys []sparkleFeedKey) error {
-	bucketName := env.GetString("S3_BUCKET_NAME")
+func materializeSparkleKeys(ctx context.Context, database *mongo.Database, storageClient utils.StorageClient, env *viper.Viper, owner, appName string, keys []sparkleFeedKey, private bool) error {
+	bucketName := feedBucket(env, private)
 	var errs []error
 	for _, key := range keys {
 		releases, err := loadSparkleReleases(ctx, database, owner, appName, key.channel, key.platform, key.arch)
@@ -100,7 +94,7 @@ func materializeSparkleKeys(ctx context.Context, database *mongo.Database, stora
 		}
 
 		objectKey := sparkle.AppcastObjectKey(owner, appName, key.platform, key.arch, key.channel)
-		if err := writeSparkleFeed(ctx, storageClient, bucketName, objectKey, appcast); err != nil {
+		if err := writeSparkleFeed(ctx, storageClient, bucketName, objectKey, appcast, private); err != nil {
 			errs = append(errs, fmt.Errorf("write appcast %s: %w", objectKey, err))
 			continue
 		}
@@ -185,7 +179,7 @@ func discoverSparkleTuples(ctx context.Context, database *mongo.Database, owner,
 	return tuples, nil
 }
 
-func writeSparkleFeed(ctx context.Context, storageClient utils.StorageClient, bucketName, objectKey string, feed []byte) error {
+func writeSparkleFeed(ctx context.Context, storageClient utils.StorageClient, bucketName, objectKey string, feed []byte, private bool) error {
 	if statClient, ok := storageClient.(cdnObjectStatClient); ok {
 		existingETag, exists, err := statClient.GetObjectETag(ctx, bucketName, objectKey)
 		if err != nil {
@@ -200,7 +194,11 @@ func writeSparkleFeed(ctx context.Context, storageClient utils.StorageClient, bu
 	}
 
 	fileReader := &memoryFile{Reader: bytes.NewReader(feed)}
-	if uploader, ok := storageClient.(cdnPublicUploaderWithCacheControl); ok {
+	if private {
+		if err := storageClient.UploadObject(ctx, bucketName, objectKey, fileReader, "application/xml"); err != nil {
+			return fmt.Errorf("failed to write sparkle appcast %s/%s: %w", bucketName, objectKey, err)
+		}
+	} else if uploader, ok := storageClient.(cdnPublicUploaderWithCacheControl); ok {
 		if _, err := uploader.UploadPublicObjectWithCacheControl(ctx, bucketName, objectKey, fileReader, "application/xml", latestResponseCacheControl); err != nil {
 			return fmt.Errorf("failed to write sparkle appcast %s/%s: %w", bucketName, objectKey, err)
 		}

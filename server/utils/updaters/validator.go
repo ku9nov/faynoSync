@@ -31,12 +31,9 @@ var ValidUpdaterTypes = []string{
 	"velopack",
 }
 
-// feedUpdaterTypes need a publicly served update feed, which private apps cannot have yet.
-var feedUpdaterTypes = []string{
+// privateUnsupportedUpdaterTypes cannot send a credential header, so a private app can never serve them its feed.
+var privateUnsupportedUpdaterTypes = []string{
 	"squirrel_windows",
-	"sparkle",
-	"electron-builder",
-	"velopack",
 }
 
 var ErrPrivateFeedUpdater = errors.New("updater is not supported for private apps")
@@ -45,9 +42,27 @@ func ValidatePrivate(updaterType string, private bool) error {
 	if !private {
 		return nil
 	}
-	for _, feedType := range feedUpdaterTypes {
-		if strings.HasPrefix(updaterType, feedType) {
-			return fmt.Errorf("%w: %s requires a publicly served update feed; use manual, tauri or squirrel_darwin, or a public app", ErrPrivateFeedUpdater, updaterType)
+	for _, unsupported := range privateUnsupportedUpdaterTypes {
+		if strings.HasPrefix(updaterType, unsupported) {
+			return fmt.Errorf("%w: %s cannot send a download token; use velopack or electron-builder, or a public app", ErrPrivateFeedUpdater, updaterType)
+		}
+	}
+	return nil
+}
+
+var ErrPrivateFeedChannel = errors.New("feed is named for another channel")
+
+// A private app's feed is gated by the channel of the version it came with, so a velopack
+// feed named for another channel would open that channel's feed to this channel's token.
+// Public apps keep accepting such names: their clients may already read the feed by them.
+func ValidatePrivateFeedChannel(updaterType, channel string, fileNames []string, private bool) error {
+	if !private || channel == "" || updaterType != velopack.UpdaterType {
+		return nil
+	}
+	want := "releases." + channel + ".json"
+	for _, name := range fileNames {
+		if velopack.IsFeedFile(name) && name != want {
+			return fmt.Errorf("%w: %s must be %s for channel %s; pack with vpk --channel %s", ErrPrivateFeedChannel, name, want, channel, channel)
 		}
 	}
 	return nil

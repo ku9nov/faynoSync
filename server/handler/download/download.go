@@ -18,7 +18,7 @@ func DownloadArtifact(c *gin.Context, repository db.AppRepository) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
 
-	key := c.Query("key")
+	key := requestedKey(c)
 	artifact, err := repository.FindPrivateArtifact(ctx, key)
 	if err != nil {
 		if errors.Is(err, db.ErrPrivateArtifactNotFound) {
@@ -55,6 +55,15 @@ func DownloadArtifact(c *gin.Context, repository db.AppRepository) {
 	} else {
 		c.Redirect(http.StatusFound, urlStr)
 	}
+}
+
+// requestedKey prefers the path form (/download/<key>) and falls back to the query form (/download?key=<key>).
+// The query of a path-form request is ignored: feed updaters append their own parameters (e.g. noCache).
+func requestedKey(c *gin.Context) string {
+	if key := strings.TrimPrefix(c.Param("key"), "/"); key != "" {
+		return key
+	}
+	return c.Query("key")
 }
 
 func authorizeDownload(ctx context.Context, c *gin.Context, repository db.AppRepository, artifact *model.PrivateArtifact) (bool, bool, error) {

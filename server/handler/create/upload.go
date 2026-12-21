@@ -125,6 +125,10 @@ func CopyVelopackInstallersToDefault(ctx context.Context, ctxQuery map[string]in
 	if updater, _ := ctxQuery["updater"].(string); updater != velopack.UpdaterType {
 		return
 	}
+	// The flat copy has no artifact record, so /download could never resolve it for a private app.
+	if checkAppVisibility {
+		return
+	}
 
 	hasInstaller := false
 	for _, fileName := range fileNames {
@@ -145,11 +149,6 @@ func CopyVelopackInstallersToDefault(ctx context.Context, ctxQuery map[string]in
 	}
 
 	bucketName := env.GetString("S3_BUCKET_NAME")
-	public := true
-	if checkAppVisibility {
-		bucketName = env.GetString("S3_BUCKET_NAME_PRIVATE")
-		public = false
-	}
 
 	for _, fileName := range fileNames {
 		if !velopack.IsInstallerFile(fileName) {
@@ -157,7 +156,7 @@ func CopyVelopackInstallersToDefault(ctx context.Context, ctxQuery map[string]in
 		}
 		srcKey := velopack.InstallerVersionedKey(ctxQuery, owner, fileName)
 		dstKey := velopack.InstallerDefaultKey(ctxQuery, owner, fileName)
-		if err := storageClient.CopyObject(ctx, bucketName, srcKey, dstKey, public); err != nil {
+		if err := storageClient.CopyObject(ctx, bucketName, srcKey, dstKey, true); err != nil {
 			logrus.Errorf("Failed to copy velopack installer %s -> %s: %v", srcKey, dstKey, err)
 			continue
 		}
@@ -319,6 +318,11 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 	}
 	checkAppVisibility, ok := ResolveAppVisibility(c, db, appName, owner, ctxQueryMap)
 	if !ok {
+		return
+	}
+	channel, _ := ctxQueryMap["channel"].(string)
+	if err := updaters.ValidatePrivateFeedChannel(updaterType, channel, fileNames, checkAppVisibility); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	// Checked before any object is written, so a rejected request neither overwrites a

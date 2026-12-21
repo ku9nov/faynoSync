@@ -56,3 +56,19 @@ func PrivateObjectKey(link string) string {
 	}
 	return key
 }
+
+// PrivatePathLink rewrites a /download?key= link into the path form /download/<key>, served by the same gate.
+// Feed updaters resolve the files next to a feed relative to its URL, which needs the key in the path.
+// Any other link is returned unchanged.
+func PrivatePathLink(link string) string {
+	key := PrivateObjectKey(link)
+	if key == "" {
+		return link
+	}
+	base, _, _ := strings.Cut(link, privateLinkMarker)
+	segments := strings.Split(key, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	return base + "/download/" + strings.Join(segments, "/")
+}
