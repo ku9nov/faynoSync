@@ -11582,6 +11582,29 @@ func TestPrivateFeedUpdaters(t *testing.T) {
 		assert.Empty(t, assets, "the feed must no longer list the deleted package")
 	})
 
+	// The request's channel, platform and arch are not checked against the artifact, so the
+	// feed to rewrite comes from the stored version.
+	t.Run("a tuple named in the request does not replace the deleted artifact's own feed", func(t *testing.T) {
+		appOID, err := primitive.ObjectIDFromHex(appID)
+		require.NoError(t, err)
+		var version model.SpecificApp
+		require.NoError(t, mongoDatabase.Collection("apps").FindOne(context.Background(), bson.M{"app_id": appOID, "version": "1.0.1"}).Decode(&version))
+		index := -1
+		for i, artifact := range version.Artifacts {
+			if artifact.Sparkle != nil {
+				index = i
+			}
+		}
+		require.NotEqual(t, -1, index, "precondition: 1.0.1 holds a sparkle archive")
+
+		payload := fmt.Sprintf(`{"id":"%s","app_name":"privatefeedapp","version":"1.0.1","channel":"stable","platform":"windows","arch":"universalArch","artifacts_to_delete":["%d"]}`, version.ID.Hex(), index)
+		w := doUpdaterRequest(t, router, "/artifact/delete", payload, nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		items := parseAppcastItems(t, followPresigned(t, servePrivateFeed(t, "/download/"+sparkleFeed, nightly)))
+		assert.NotContains(t, items, "2", "the nightly appcast must drop the deleted 1.0.1 archive")
+		assert.Contains(t, items, "1")
+	})
+
 	t.Run("unlisted opens the feeds without a token", func(t *testing.T) {
 		w := serveAppForm(t, authToken, "/app/update", fmt.Sprintf(`{"id": "%s", "app": "%s", "tuf": "false", "download_mode": "unlisted"}`, appID, app))
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())

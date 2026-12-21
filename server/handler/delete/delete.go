@@ -347,17 +347,21 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 			logrus.Errorf("failed to resolve channel of version %s for cache invalidation: %v", objID.Hex(), err)
 		}
 	}
-	// Deleting one artifact only changes its own (channel, platform, arch) feed. The dashboard
-	// sends none of them, and app-wide discovery after the delete would miss a feed whose last
-	// package this was, so the version's tuples are taken while it still lists the artifact.
-	velopackTuples, sparkleTuples := info.TupleFromContext(ctxQueryMap), info.TupleFromContext(ctxQueryMap)
-	if len(velopackTuples) == 0 {
-		if t, err := info.VelopackVersionTuples(c.Request.Context(), db, objID); err == nil {
-			velopackTuples = t
-		}
-		if t, err := info.SparkleVersionTuples(c.Request.Context(), db, objID); err == nil {
-			sparkleTuples = t
-		}
+	// Deleting one artifact only changes its own (channel, platform, arch) feed. The tuples come
+	// from the stored version while it still lists the artifact: the request's names are not
+	// checked against it, and app-wide discovery after the delete would miss a feed whose last
+	// package this was.
+	velopackTuples, err := info.VelopackVersionTuples(c.Request.Context(), db, objID)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		logrus.Errorf("failed to resolve velopack feeds of version %s: %v", objID.Hex(), err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve the version's feeds"})
+		return
+	}
+	sparkleTuples, err := info.SparkleVersionTuples(c.Request.Context(), db, objID)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		logrus.Errorf("failed to resolve sparkle feeds of version %s: %v", objID.Hex(), err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve the version's feeds"})
+		return
 	}
 	links, result, err := repository.DeleteSpecificArtifactOfApp(objID, ctxQueryMap, c.Request.Context(), owner)
 	if err != nil {
