@@ -49,6 +49,10 @@ func isPrivateFeedDeleteRefused(err error) bool {
 	return errors.Is(err, db.ErrPrivateFeedArtifactDelete)
 }
 
+func isArtifactIndexOutOfRange(err error) bool {
+	return errors.Is(err, db.ErrArtifactIndexOutOfRange)
+}
+
 func deleteLinksFromStorage(links []string, private bool, env *viper.Viper) []string {
 	var failed []string
 	keys := make([]string, 0, len(links))
@@ -369,6 +373,10 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 	}
 	if isPrivateFeedDeleteRefused(err) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
+	if isArtifactIndexOutOfRange(err) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	if err != nil {

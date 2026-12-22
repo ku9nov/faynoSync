@@ -91,6 +91,8 @@ func (c *appRepository) DeleteVersionsByIDs(ids []primitive.ObjectID, owner stri
 // key only through an artifact record, and the rematerialized feed would be left without one.
 var ErrPrivateFeedArtifactDelete = errors.New("the update feed of a private app cannot be deleted on its own; delete the version instead")
 
+var ErrArtifactIndexOutOfRange = errors.New("artifact index is outside the version's artifact list")
+
 func (c *appRepository) DeleteSpecificArtifactOfApp(id primitive.ObjectID, ctxQuery map[string]interface{}, ctx context.Context, owner string) ([]string, bool, error) {
 	var appMeta appMetaDoc
 	var err error
@@ -120,7 +122,7 @@ func (c *appRepository) DeleteSpecificArtifactOfApp(id primitive.ObjectID, ctxQu
 
 		if artifactsToDelete, ok := ctxQuery["artifacts_to_delete"].([]string); ok {
 			for _, index := range artifactsToDelete {
-				if idx, err := strconv.Atoi(index); err == nil && idx < len(appData.Artifacts) {
+				if idx, err := strconv.Atoi(index); err == nil && idx >= 0 && idx < len(appData.Artifacts) {
 					if appMeta.Private && appData.Artifacts[idx].IsFeed {
 						return nil, false, ErrPrivateFeedArtifactDelete
 					}
@@ -128,7 +130,10 @@ func (c *appRepository) DeleteSpecificArtifactOfApp(id primitive.ObjectID, ctxQu
 					appData.Artifacts = append(appData.Artifacts[:idx], appData.Artifacts[idx+1:]...)
 				} else {
 					logrus.Errorf("Invalid index in DeleteSpecificArtifactOfApp: %s\n", index)
-					return nil, false, err
+					if err != nil {
+						return nil, false, err
+					}
+					return nil, false, ErrArtifactIndexOutOfRange
 				}
 			}
 			updateFields = append(updateFields, bson.E{Key: "artifacts", Value: appData.Artifacts})
