@@ -383,6 +383,10 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete artifact"})
 		return
 	}
+	if !result {
+		c.JSON(http.StatusOK, gin.H{"deleteSpecificArtifactResult": false})
+		return
+	}
 	checkAppVisibility, err := utils.CheckPrivate(ctxQueryMap["app_name"].(string), owner, db, c)
 	if err != nil {
 		logrus.Error(err)
