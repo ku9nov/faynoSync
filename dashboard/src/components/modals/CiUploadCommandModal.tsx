@@ -15,8 +15,8 @@ import {
 } from '@/utils/generatePresignedUploadScript';
 import { BTN_GHOST, BTN_PRIMARY, FIELD_LABEL, NOTE_WARNING } from '@/components/common/ui';
 
-// Mirrors the server: these updaters publish a public feed, so private apps reject them.
-const PRIVATE_BLOCKED_UPDATERS = ['velopack', 'sparkle', 'electron-builder', 'squirrel_windows'];
+// Mirrors the server: these updaters cannot send a download token, so private apps reject them.
+const PRIVATE_BLOCKED_UPDATERS = ['squirrel_windows'];
 
 const HINT = 'text-xs text-white/60 leading-relaxed';
 
@@ -178,7 +178,7 @@ export const CiUploadCommandModal: React.FC<CiUploadCommandModalProps> = ({
         {isTuf
           ? 'TUF is enabled: the manifest includes sha256 and sha512, which TUF signs. An artifact without them cannot be signed.'
           : 'TUF is disabled: the manifest has name and md5 only. sha256/sha512 are used only for TUF signing.'}
-        {isPrivate && ' Private app: velopack, sparkle, electron-builder and squirrel_windows are not available.'}
+        {isPrivate && ' Private app: squirrel_windows is not available.'}
       </p>
 
       {noAllowedUpdater ? (

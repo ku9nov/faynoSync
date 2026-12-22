@@ -208,14 +208,19 @@ func findArtifactConflict(ctx context.Context, database *mongo.Database, owner s
 	var appMeta, platformMeta, archMeta, channelMeta struct {
 		ID primitive.ObjectID `bson:"_id"`
 	}
-	lookups := []struct {
-		filter bson.D
-		target *struct {
-			ID primitive.ObjectID `bson:"_id"`
+	if err := metaCollection.FindOne(ctx, bson.D{{Key: "app_name", Value: params["app_name"]}, {Key: "owner", Value: owner}}).Decode(&appMeta); err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return "", nil
 		}
-	}{
-		{bson.D{{Key: "app_name", Value: params["app_name"]}, {Key: "owner", Value: owner}}, &appMeta},
+		return "", err
 	}
+
+	// Needs only the app: a key held by another version must be refused even when a
+	// channel, platform or arch named here has no metadata document (yet).
+	if message, err := findKeyOfOtherVersion(ctx, database.Collection("apps"), appMeta.ID, owner, params["version"], files); err != nil || message != "" {
+		return message, err
+	}
+
 	// Like repository.Upload, an empty channel, platform or arch stays the nil id rather than a lookup.
 	optional := []struct {
 		key, value string
@@ -231,15 +236,7 @@ func findArtifactConflict(ctx context.Context, database *mongo.Database, owner s
 		if o.value == "" {
 			continue
 		}
-		lookups = append(lookups, struct {
-			filter bson.D
-			target *struct {
-				ID primitive.ObjectID `bson:"_id"`
-			}
-		}{bson.D{{Key: o.key, Value: o.value}, {Key: "owner", Value: owner}}, o.target})
-	}
-	for _, lookup := range lookups {
-		if err := metaCollection.FindOne(ctx, lookup.filter).Decode(lookup.target); err != nil {
+		if err := metaCollection.FindOne(ctx, bson.D{{Key: o.key, Value: o.value}, {Key: "owner", Value: owner}}).Decode(o.target); err != nil {
 			if errors.Is(err, mongo.ErrNoDocuments) {
 				return "", nil
 			}
@@ -284,6 +281,49 @@ func findArtifactConflict(ctx context.Context, database *mongo.Database, owner s
 type conflictCandidate struct {
 	extension string
 	key       string
+	feed      bool
+}
+
+// findKeyOfOtherVersion reports a file whose storage key another version already holds.
+// Sparkle archives and velopack packages are keyed without the version, so such an upload
+// would overwrite that version's stored bytes. Only private artifacts record their key, and
+// feeds are shared by every version of a channel on purpose.
+func findKeyOfOtherVersion(ctx context.Context, apps *mongo.Collection, appID primitive.ObjectID, owner string, version interface{}, files []conflictCandidate) (string, error) {
+	keys := make([]string, 0, len(files))
+	for _, file := range files {
+		if !file.feed {
+			keys = append(keys, file.key)
+		}
+	}
+	if len(keys) == 0 {
+		return "", nil
+	}
+	var other struct {
+		Version   string `bson:"version"`
+		Artifacts []struct {
+			S3Key string `bson:"s3_key"`
+		} `bson:"artifacts"`
+	}
+	err := apps.FindOne(ctx, bson.D{
+		{Key: "artifacts.s3_key", Value: bson.M{"$in": keys}},
+		{Key: "app_id", Value: appID},
+		{Key: "owner", Value: owner},
+		{Key: "version", Value: bson.M{"$ne": version}},
+	}, options.FindOne().SetProjection(bson.M{"version": 1, "artifacts.s3_key": 1})).Decode(&other)
+	if errors.Is(err, mongo.ErrNoDocuments) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	for _, artifact := range other.Artifacts {
+		for _, key := range keys {
+			if artifact.S3Key == key {
+				return fmt.Sprintf("%s is already stored for version %s; give the file a name unique to this version", path.Base(key), other.Version), nil
+			}
+		}
+	}
+	return fmt.Sprintf("a file of this upload is already stored for version %s", other.Version), nil
 }
 
 // artifactHasKey reports whether an artifact link points at the storage key: private
@@ -325,10 +365,11 @@ func PlanUploadPlacements(ctx context.Context, database *mongo.Database, owner s
 	updaterType := utils.GetStringValue(ctxQueryMap, "updater")
 	candidates := make([]conflictCandidate, 0, len(placements))
 	for i, placement := range placements {
-		if forUpdate && updaters.IsFeedFile(fileNames[i], updaterType) {
+		feed := updaters.IsFeedFile(fileNames[i], updaterType)
+		if forUpdate && feed {
 			continue
 		}
-		candidates = append(candidates, conflictCandidate{extension: placement.Extension, key: placement.Key})
+		candidates = append(candidates, conflictCandidate{extension: placement.Extension, key: placement.Key, feed: feed})
 	}
 	conflict, err := findArtifactConflict(ctx, database, owner, ctxQueryMap, candidates, forUpdate)
 	if err != nil {
@@ -419,6 +460,11 @@ func InitPresignedUpload(c *gin.Context, database *mongo.Database) {
 	}
 	checkAppVisibility, ok := ResolveAppVisibility(c, database, appName, owner, ctxQueryMap)
 	if !ok {
+		return
+	}
+	channel, _ := ctxQueryMap["channel"].(string)
+	if err := updaters.ValidatePrivateFeedChannel(updaterType, channel, fileNames, checkAppVisibility); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 
@@ -724,7 +770,7 @@ func CompletePresignedUpload(c *gin.Context, repository db.AppRepository, databa
 	// Final keys are deterministic, so a version uploaded since init must be caught before its objects are overwritten.
 	candidates := make([]conflictCandidate, 0, len(pending.Files))
 	for _, file := range pending.Files {
-		candidates = append(candidates, conflictCandidate{extension: file.Extension, key: file.Key})
+		candidates = append(candidates, conflictCandidate{extension: file.Extension, key: file.Key, feed: updaters.IsFeedFile(file.Name, updaterType)})
 	}
 	conflict, err := findArtifactConflict(ctx, database, pending.Owner, ctxQueryMap, candidates, false)
 	if err != nil {
@@ -739,9 +785,18 @@ func CompletePresignedUpload(c *gin.Context, repository db.AppRepository, databa
 		return
 	}
 
-	for _, file := range pending.Files {
+	finalize := func(storedNames []string) {
+		FinalizeUpload(ctx, database, rdb, performanceMode, ctxQueryMap, pending.Owner, pending.AppName, storedNames, checkAppVisibility, env)
+	}
+	// See UploadApp: a failed upload rewrites the feed it replaced, but does not become the default installer.
+	finalizeFailed := func() { finalize(nil) }
+
+	for i, file := range pending.Files {
 		if err := storageClient.CopyObject(ctx, pending.Bucket, file.PendingKey, file.Key, pending.Public); err != nil {
 			logrus.Errorf("Presigned upload %s: failed to move %s to %s: %v", pending.ID, file.PendingKey, file.Key, err)
+			if i > 0 {
+				finalizeFailed()
+			}
 			release()
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to upload file to S3"})
 			return
@@ -777,6 +832,7 @@ func CompletePresignedUpload(c *gin.Context, repository db.AppRepository, databa
 		result, err := repository.Upload(fileCtxQuery, link, file.Extension, username, ctx, rdb, env, checkAppVisibility)
 		if err != nil {
 			logrus.Error(err)
+			finalizeFailed()
 			if len(results) == 0 {
 				release()
 			}
@@ -786,16 +842,18 @@ func CompletePresignedUpload(c *gin.Context, repository db.AppRepository, databa
 		results = append(results, result)
 	}
 
-	FinalizeUpload(ctx, database, rdb, performanceMode, ctxQueryMap, pending.Owner, pending.AppName, fileNames, checkAppVisibility, env)
+	finalize(fileNames)
 
+	cleanupCtx, cancelCleanup := utils.DetachedContext(ctx)
+	defer cancelCleanup()
 	pendingKeys := make([]string, 0, len(pending.Files))
 	for _, file := range pending.Files {
 		pendingKeys = append(pendingKeys, file.PendingKey)
 	}
-	if err := storageClient.DeleteObjects(ctx, pending.Bucket, pendingKeys); err != nil {
+	if err := storageClient.DeleteObjects(cleanupCtx, pending.Bucket, pendingKeys); err != nil {
 		logrus.Errorf("Presigned upload %s: failed to delete staged objects: %v", pending.ID, err)
 	}
-	if _, err := collection.DeleteOne(ctx, bson.M{"_id": pending.ID}); err != nil {
+	if _, err := collection.DeleteOne(cleanupCtx, bson.M{"_id": pending.ID}); err != nil {
 		logrus.Errorf("Presigned upload %s: failed to delete pending record: %v", pending.ID, err)
 	}
 

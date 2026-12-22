@@ -2,6 +2,7 @@ package delete
 
 import (
 	"context"
+	"errors"
 	db "faynoSync/mongod"
 	"faynoSync/server/handler/create"
 	"faynoSync/server/handler/info"
@@ -27,7 +28,7 @@ const defaultMaxBulkDeleteVersions = 10
 
 func hasVelopackLink(links []string) bool {
 	for _, l := range links {
-		if strings.Contains(l, "velopack/") {
+		if strings.Contains(l, "velopack/") || strings.Contains(l, "velopack%2F") {
 			return true
 		}
 	}
@@ -41,6 +42,15 @@ func hasSparkleLink(links []string) bool {
 		}
 	}
 	return false
+}
+
+// The handler's db parameter shadows the mongod package, so the check lives out here.
+func isArtifactDeleteRefused(err error) bool {
+	return errors.Is(err, db.ErrPrivateFeedArtifactDelete) || errors.Is(err, db.ErrSignedArtifactDelete)
+}
+
+func isArtifactIndexOutOfRange(err error) bool {
+	return errors.Is(err, db.ErrArtifactIndexOutOfRange)
 }
 
 func deleteLinksFromStorage(links []string, private bool, env *viper.Viper) []string {
@@ -273,14 +283,17 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 	// of the cleanup - report the leftovers instead.
 	failedLinks := deleteLinksFromStorage(links, checkAppVisibility, env)
 
-	create.InvalidateAppCaches(ctx, db, rdb, performanceMode, owner, appName, channels, env)
+	cleanupCtx, cancelCleanup := utils.DetachedContext(c.Request.Context())
+	defer cancelCleanup()
+
+	create.InvalidateAppCaches(cleanupCtx, db, rdb, performanceMode, owner, appName, channels, env)
 
 	if hasVelopackLink(links) {
-		info.MaterializeVelopackForApp(c.Request.Context(), db, env, owner, appName, checkAppVisibility)
+		info.MaterializeVelopackForApp(cleanupCtx, db, env, owner, appName, checkAppVisibility)
 	}
 
 	if hasSparkleLink(links) {
-		info.MaterializeSparkleForApp(c.Request.Context(), db, env, owner, appName, checkAppVisibility)
+		info.MaterializeSparkleForApp(cleanupCtx, db, env, owner, appName, checkAppVisibility)
 	}
 
 	response := gin.H{"deleteSpecificAppResult.DeletedCount": result}
@@ -341,9 +354,41 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 			logrus.Errorf("failed to resolve channel of version %s for cache invalidation: %v", objID.Hex(), err)
 		}
 	}
+	// Deleting one artifact only changes its own (channel, platform, arch) feed. The tuples come
+	// from the stored version while it still lists the artifact: the request's names are not
+	// checked against it, and app-wide discovery after the delete would miss a feed whose last
+	// package this was.
+	velopackTuples, err := info.VelopackVersionTuples(c.Request.Context(), db, objID)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		logrus.Errorf("failed to resolve velopack feeds of version %s: %v", objID.Hex(), err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve the version's feeds"})
+		return
+	}
+	sparkleTuples, err := info.SparkleVersionTuples(c.Request.Context(), db, objID)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		logrus.Errorf("failed to resolve sparkle feeds of version %s: %v", objID.Hex(), err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve the version's feeds"})
+		return
+	}
 	links, result, err := repository.DeleteSpecificArtifactOfApp(objID, ctxQueryMap, c.Request.Context(), owner)
 	if err != nil {
 		logrus.Error(err)
+	}
+	if isArtifactDeleteRefused(err) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
+	if isArtifactIndexOutOfRange(err) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete artifact"})
+		return
+	}
+	if !result {
+		c.JSON(http.StatusOK, gin.H{"deleteSpecificArtifactResult": false})
+		return
 	}
 	checkAppVisibility, err := utils.CheckPrivate(ctxQueryMap["app_name"].(string), owner, db, c)
 	if err != nil {
@@ -354,19 +399,19 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 
 	failedLinks := deleteLinksFromStorage(links, checkAppVisibility, env)
 
+	cleanupCtx, cancelCleanup := utils.DetachedContext(c.Request.Context())
+	defer cancelCleanup()
+
 	if result {
-		create.InvalidateAppCaches(c.Request.Context(), db, rdb, performanceMode, owner, ctxQueryMap["app_name"].(string), []string{cacheChannel}, env)
+		create.InvalidateAppCaches(cleanupCtx, db, rdb, performanceMode, owner, ctxQueryMap["app_name"].(string), []string{cacheChannel}, env)
 	}
 
-	// Deleting one artifact only changes its own (channel, platform, arch) feed.
-	deleteTuples := info.TupleFromContext(ctxQueryMap)
-
 	if hasVelopackLink(links) {
-		info.MaterializeVelopackForTuplesOrFull(c.Request.Context(), db, env, owner, ctxQueryMap["app_name"].(string), deleteTuples, checkAppVisibility)
+		info.MaterializeVelopackForTuplesOrFull(cleanupCtx, db, env, owner, ctxQueryMap["app_name"].(string), velopackTuples, checkAppVisibility)
 	}
 
 	if hasSparkleLink(links) {
-		info.MaterializeSparkleForTuplesOrFull(c.Request.Context(), db, env, owner, ctxQueryMap["app_name"].(string), deleteTuples, checkAppVisibility)
+		info.MaterializeSparkleForTuplesOrFull(cleanupCtx, db, env, owner, ctxQueryMap["app_name"].(string), sparkleTuples, checkAppVisibility)
 	}
 
 	if result {
