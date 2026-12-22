@@ -11613,6 +11613,18 @@ func TestPrivateFeedUpdaters(t *testing.T) {
 		}
 		w = servePrivateFeed(t, "/download/sparkle/admin/privatefeedapp/macos/universalArch/missing.xml", nil)
 		assert.Equal(t, http.StatusNotFound, w.Code)
+
+		upload("2.0.2", "windows", "velopack", []updaterFeedFile{
+			{name: "releases.nightly.json", content: []byte(`{"Assets":[{"Type":"Full","FileName":"privatefeedapp-2.0.2-full.nupkg","SHA1":"a","SHA256":"b","Size":100}]}`)},
+			{name: "privatefeedapp-2.0.2-full.nupkg", content: []byte("velopack nupkg payload 2.0.2")},
+		})
+		w = servePrivateFeed(t, "/velopack/admin/privatefeedapp/windows/universalArch/releases.nightly.json", nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assets := parseVelopackFeed(t, w.Body.String())
+		require.Contains(t, assets, "2.0.2", "velopack mode 2 feed without a token")
+		w = servePrivateFeed(t, "/velopack/admin/privatefeedapp/windows/universalArch/"+assets["2.0.2"].FileName, nil)
+		assert.Equal(t, "velopack nupkg payload 2.0.2", followPresigned(t, w), "velopack mode 2 package without a token")
+		assert.Equal(t, "velopack nupkg payload 2.0.2", followPresigned(t, servePrivateFeed(t, "/download/"+velopackDir+"/"+assets["2.0.2"].FileName, nil)), "velopack mode 1 package without a token")
 	})
 }
 
