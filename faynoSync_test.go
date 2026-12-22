@@ -11389,6 +11389,10 @@ func TestPrivateFeedUpdaters(t *testing.T) {
 		})
 	}
 
+	presignedClient, err := utils.NewStorageFactory(viper.GetViper()).CreateStorageClient()
+	require.NoError(t, err)
+	_, presignedSupported := presignedClient.(storage.PresignedUploader)
+
 	sparkleFeed := "sparkle/admin/privatefeedapp/macos/universalArch/appcast.nightly.xml"
 	velopackDir := "velopack/admin/privatefeedapp/windows/universalArch"
 	velopackFeed := velopackDir + "/releases.nightly.json"
@@ -11466,9 +11470,11 @@ func TestPrivateFeedUpdaters(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 		assert.Contains(t, w.Body.String(), "releases.nightly.json must be releases.stable.json")
 
-		w = doPresignedInit(t, router, authToken, payload, presignedManifest([]updaterFeedFile{nupkg}), []updaterFeedFile{feed})
-		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
-		assert.Contains(t, w.Body.String(), "releases.nightly.json must be releases.stable.json")
+		if presignedSupported {
+			w = doPresignedInit(t, router, authToken, payload, presignedManifest([]updaterFeedFile{nupkg}), []updaterFeedFile{feed})
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), "releases.nightly.json must be releases.stable.json")
+		}
 
 		update := fmt.Sprintf(`{"id":"%s","app_name":"privatefeedapp","version":"2.0.0","publish":true,"platform":"windows","arch":"universalArch","updater":"velopack"}`, ids["2.0.0"])
 		feed.name = "releases.stable.json"
@@ -11512,11 +11518,16 @@ func TestPrivateFeedUpdaters(t *testing.T) {
 	t.Run("sparkle presigned upload shares the appcast and refuses a reused archive", func(t *testing.T) {
 		zip := updaterFeedFile{name: "privatefeedapp-1.0.1.zip", content: []byte("sparkle zip payload 1.0.1")}
 		payload := `{"app_name":"privatefeedapp","version":"1.0.1","channel":"nightly","publish":true,"platform":"macos","arch":"universalArch","updater":"sparkle"}`
-		upload := presignedInitOK(t, router, payload, []updaterFeedFile{zip}, []updaterFeedFile{sparkleAppcast("2", "1.0.1", zip.name)})
-		status, body := putPresigned(t, upload, zip.name, zip.content)
-		require.Equal(t, http.StatusOK, status, body)
-		w := doPresignedComplete(t, router, authToken, upload.UploadID)
-		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		if presignedSupported {
+			upload := presignedInitOK(t, router, payload, []updaterFeedFile{zip}, []updaterFeedFile{sparkleAppcast("2", "1.0.1", zip.name)})
+			status, body := putPresigned(t, upload, zip.name, zip.content)
+			require.Equal(t, http.StatusOK, status, body)
+			w := doPresignedComplete(t, router, authToken, upload.UploadID)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		} else {
+			// Later subtests need version 1.0.1 whichever way it is uploaded.
+			upload("1.0.1", "macos", "sparkle", []updaterFeedFile{sparkleAppcast("2", "1.0.1", zip.name), zip})
+		}
 
 		items := parseAppcastItems(t, followPresigned(t, servePrivateFeed(t, "/download/"+sparkleFeed, nightly)))
 		require.Contains(t, items, "1")
@@ -11527,10 +11538,12 @@ func TestPrivateFeedUpdaters(t *testing.T) {
 		reused := updaterFeedFile{name: "privatefeedapp-1.0.0.zip", content: []byte("other bytes")}
 		payload = `{"app_name":"privatefeedapp","version":"1.0.2","channel":"nightly","publish":true,"platform":"macos","arch":"universalArch","updater":"sparkle"}`
 		feed := sparkleAppcast("3", "1.0.2", reused.name)
-		w = doPresignedInit(t, router, authToken, payload, presignedManifest([]updaterFeedFile{reused}), []updaterFeedFile{feed})
-		assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
-		assert.Contains(t, w.Body.String(), "privatefeedapp-1.0.0.zip is already stored for version 1.0.0")
-		w = doUpdaterRequest(t, router, "/upload", payload, []updaterFeedFile{feed, reused})
+		if presignedSupported {
+			w := doPresignedInit(t, router, authToken, payload, presignedManifest([]updaterFeedFile{reused}), []updaterFeedFile{feed})
+			assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+			assert.Contains(t, w.Body.String(), "privatefeedapp-1.0.0.zip is already stored for version 1.0.0")
+		}
+		w := doUpdaterRequest(t, router, "/upload", payload, []updaterFeedFile{feed, reused})
 		assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 
 		items = parseAppcastItems(t, followPresigned(t, servePrivateFeed(t, "/download/"+sparkleFeed, nightly)))
