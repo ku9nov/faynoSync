@@ -41,9 +41,7 @@ func FindVelopackFeed(c *gin.Context, repository db.AppRepository, database *mon
 			presigned, err := utils.GeneratePresignedURL(c, key, 15*time.Minute)
 			if err != nil {
 				logrus.Errorf("velopack package presign failed for %s/%s/%s/%s/%s: %v", owner, app, platform, arch, fileName, err)
-				if !c.Writer.Written() {
-					c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate pre-signed URL"})
-				}
+				c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to generate pre-signed URL"})
 				return
 			}
 			link = presigned

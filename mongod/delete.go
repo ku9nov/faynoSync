@@ -93,6 +93,9 @@ var ErrPrivateFeedArtifactDelete = errors.New("the update feed of a private app 
 
 var ErrArtifactIndexOutOfRange = errors.New("artifact index is outside the version's artifact list")
 
+// ErrSignedArtifactDelete keeps the record the TUF unsign needs to find the target in targets metadata.
+var ErrSignedArtifactDelete = errors.New("the artifact is signed with TUF; unsign it before deleting it")
+
 func (c *appRepository) DeleteSpecificArtifactOfApp(id primitive.ObjectID, ctxQuery map[string]interface{}, ctx context.Context, owner string) ([]string, bool, error) {
 	var appMeta appMetaDoc
 	var err error
@@ -100,10 +103,14 @@ func (c *appRepository) DeleteSpecificArtifactOfApp(id primitive.ObjectID, ctxQu
 	collection := c.client.Database(c.config.Database).Collection("apps")
 	metaCollection := c.client.Database(c.config.Database).Collection("apps_meta")
 
-	err = c.getMeta(ctx, metaCollection, "app_name", ctxQuery["app_name"].(string), &appMeta, owner)
+	// getMeta turns every error into "not found"; a failed lookup must not read as an unknown app.
+	err = metaCollection.FindOne(ctx, bson.D{{Key: "app_name", Value: ctxQuery["app_name"].(string)}, {Key: "owner", Value: owner}}).Decode(&appMeta)
 	if err != nil {
 		logrus.Errorln("Error getting app_id in DeleteSpecificArtifactOfApp:", err)
-		return nil, false, nil
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, false, nil
+		}
+		return nil, false, err
 	}
 	existingDoc := collection.FindOne(ctx, bson.D{
 		{Key: "_id", Value: id},
@@ -123,8 +130,6 @@ func (c *appRepository) DeleteSpecificArtifactOfApp(id primitive.ObjectID, ctxQu
 		return nil, false, err
 	}
 
-	updateFields := bson.D{{Key: "updated_at", Value: time.Now()}}
-
 	if artifactsToDelete, ok := ctxQuery["artifacts_to_delete"].([]string); ok {
 		// Every index refers to the stored list, so removing one artifact must not shift the next.
 		toDelete := make(map[int]struct{}, len(artifactsToDelete))
@@ -140,30 +145,42 @@ func (c *appRepository) DeleteSpecificArtifactOfApp(id primitive.ObjectID, ctxQu
 			if appMeta.Private && appData.Artifacts[idx].IsFeed {
 				return nil, false, ErrPrivateFeedArtifactDelete
 			}
+			if appData.Artifacts[idx].TufSigned {
+				return nil, false, ErrSignedArtifactDelete
+			}
 			toDelete[idx] = struct{}{}
 		}
-		remaining := make([]model.Artifact, 0, len(appData.Artifacts)-len(toDelete))
 		for i, artifact := range appData.Artifacts {
 			if _, ok := toDelete[i]; ok {
 				links = append(links, string(artifact.Link))
-				continue
 			}
-			remaining = append(remaining, artifact)
 		}
-		updateFields = append(updateFields, bson.E{Key: "artifacts", Value: remaining})
 	}
 
-	_, err = collection.UpdateOne(
-		ctx,
-		bson.D{{Key: "_id", Value: id}},
-		bson.D{{Key: "$set", Value: updateFields}},
-	)
+	matched, err := pullArtifactLinks(ctx, collection, id, links)
 	if err != nil {
 		logrus.Error(err)
 
 		return nil, false, err
 	}
+	if !matched {
+		return nil, false, nil
+	}
 	return links, true, nil
+}
+
+// pullArtifactLinks removes by link instead of $set-ing the list read earlier, which dropped an artifact
+// appended in between. It reports false when the version no longer exists.
+func pullArtifactLinks(ctx context.Context, collection *mongo.Collection, id primitive.ObjectID, links []string) (bool, error) {
+	update := bson.D{{Key: "$set", Value: bson.D{{Key: "updated_at", Value: time.Now()}}}}
+	if len(links) > 0 {
+		update = append(update, bson.E{Key: "$pull", Value: bson.D{{Key: "artifacts", Value: bson.D{{Key: "link", Value: bson.D{{Key: "$in", Value: links}}}}}}})
+	}
+	res, err := collection.UpdateOne(ctx, bson.D{{Key: "_id", Value: id}}, update)
+	if err != nil {
+		return false, err
+	}
+	return res.MatchedCount > 0, nil
 }
 
 type Document interface{}

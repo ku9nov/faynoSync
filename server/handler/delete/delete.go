@@ -45,8 +45,8 @@ func hasSparkleLink(links []string) bool {
 }
 
 // The handler's db parameter shadows the mongod package, so the check lives out here.
-func isPrivateFeedDeleteRefused(err error) bool {
-	return errors.Is(err, db.ErrPrivateFeedArtifactDelete)
+func isArtifactDeleteRefused(err error) bool {
+	return errors.Is(err, db.ErrPrivateFeedArtifactDelete) || errors.Is(err, db.ErrSignedArtifactDelete)
 }
 
 func isArtifactIndexOutOfRange(err error) bool {
@@ -279,18 +279,21 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 		return
 	}
 
+	cleanupCtx, cancelCleanup := utils.DetachedContext(c.Request.Context())
+	defer cancelCleanup()
+
 	// The documents are already gone, so storage failures must not abort the rest
 	// of the cleanup - report the leftovers instead.
 	failedLinks := deleteLinksFromStorage(links, checkAppVisibility, env)
 
-	create.InvalidateAppCaches(ctx, db, rdb, performanceMode, owner, appName, channels, env)
+	create.InvalidateAppCaches(cleanupCtx, db, rdb, performanceMode, owner, appName, channels, env)
 
 	if hasVelopackLink(links) {
-		info.MaterializeVelopackForApp(c.Request.Context(), db, env, owner, appName, checkAppVisibility)
+		info.MaterializeVelopackForApp(cleanupCtx, db, env, owner, appName, checkAppVisibility)
 	}
 
 	if hasSparkleLink(links) {
-		info.MaterializeSparkleForApp(c.Request.Context(), db, env, owner, appName, checkAppVisibility)
+		info.MaterializeSparkleForApp(cleanupCtx, db, env, owner, appName, checkAppVisibility)
 	}
 
 	response := gin.H{"deleteSpecificAppResult.DeletedCount": result}
@@ -371,7 +374,7 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 	if err != nil {
 		logrus.Error(err)
 	}
-	if isPrivateFeedDeleteRefused(err) {
+	if isArtifactDeleteRefused(err) {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
@@ -394,18 +397,21 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 		return
 	}
 
+	cleanupCtx, cancelCleanup := utils.DetachedContext(c.Request.Context())
+	defer cancelCleanup()
+
 	failedLinks := deleteLinksFromStorage(links, checkAppVisibility, env)
 
 	if result {
-		create.InvalidateAppCaches(c.Request.Context(), db, rdb, performanceMode, owner, ctxQueryMap["app_name"].(string), []string{cacheChannel}, env)
+		create.InvalidateAppCaches(cleanupCtx, db, rdb, performanceMode, owner, ctxQueryMap["app_name"].(string), []string{cacheChannel}, env)
 	}
 
 	if hasVelopackLink(links) {
-		info.MaterializeVelopackForTuplesOrFull(c.Request.Context(), db, env, owner, ctxQueryMap["app_name"].(string), velopackTuples, checkAppVisibility)
+		info.MaterializeVelopackForTuplesOrFull(cleanupCtx, db, env, owner, ctxQueryMap["app_name"].(string), velopackTuples, checkAppVisibility)
 	}
 
 	if hasSparkleLink(links) {
-		info.MaterializeSparkleForTuplesOrFull(c.Request.Context(), db, env, owner, ctxQueryMap["app_name"].(string), sparkleTuples, checkAppVisibility)
+		info.MaterializeSparkleForTuplesOrFull(cleanupCtx, db, env, owner, ctxQueryMap["app_name"].(string), sparkleTuples, checkAppVisibility)
 	}
 
 	if result {

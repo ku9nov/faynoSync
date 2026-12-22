@@ -785,9 +785,18 @@ func CompletePresignedUpload(c *gin.Context, repository db.AppRepository, databa
 		return
 	}
 
-	for _, file := range pending.Files {
+	finalize := func(storedNames []string) {
+		FinalizeUpload(ctx, database, rdb, performanceMode, ctxQueryMap, pending.Owner, pending.AppName, storedNames, checkAppVisibility, env)
+	}
+	// See UploadApp: a failed upload rewrites the feed it replaced, but does not become the default installer.
+	finalizeFailed := func() { finalize(nil) }
+
+	for i, file := range pending.Files {
 		if err := storageClient.CopyObject(ctx, pending.Bucket, file.PendingKey, file.Key, pending.Public); err != nil {
 			logrus.Errorf("Presigned upload %s: failed to move %s to %s: %v", pending.ID, file.PendingKey, file.Key, err)
+			if i > 0 {
+				finalizeFailed()
+			}
 			release()
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to upload file to S3"})
 			return
@@ -823,6 +832,7 @@ func CompletePresignedUpload(c *gin.Context, repository db.AppRepository, databa
 		result, err := repository.Upload(fileCtxQuery, link, file.Extension, username, ctx, rdb, env, checkAppVisibility)
 		if err != nil {
 			logrus.Error(err)
+			finalizeFailed()
 			if len(results) == 0 {
 				release()
 			}
@@ -832,16 +842,18 @@ func CompletePresignedUpload(c *gin.Context, repository db.AppRepository, databa
 		results = append(results, result)
 	}
 
-	FinalizeUpload(ctx, database, rdb, performanceMode, ctxQueryMap, pending.Owner, pending.AppName, fileNames, checkAppVisibility, env)
+	finalize(fileNames)
 
+	cleanupCtx, cancelCleanup := utils.DetachedContext(ctx)
+	defer cancelCleanup()
 	pendingKeys := make([]string, 0, len(pending.Files))
 	for _, file := range pending.Files {
 		pendingKeys = append(pendingKeys, file.PendingKey)
 	}
-	if err := storageClient.DeleteObjects(ctx, pending.Bucket, pendingKeys); err != nil {
+	if err := storageClient.DeleteObjects(cleanupCtx, pending.Bucket, pendingKeys); err != nil {
 		logrus.Errorf("Presigned upload %s: failed to delete staged objects: %v", pending.ID, err)
 	}
-	if _, err := collection.DeleteOne(ctx, bson.M{"_id": pending.ID}); err != nil {
+	if _, err := collection.DeleteOne(cleanupCtx, bson.M{"_id": pending.ID}); err != nil {
 		logrus.Errorf("Presigned upload %s: failed to delete pending record: %v", pending.ID, err)
 	}
 

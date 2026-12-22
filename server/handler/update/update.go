@@ -302,6 +302,51 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 	var updaterType string
 	var publishEvent string
 	var appID primitive.ObjectID
+	appName, _ := ctxQueryMap["app_name"].(string)
+	finalize := func(failed bool) {
+		ctx, cancel := utils.DetachedContext(c.Request.Context())
+		defer cancel()
+		create.InvalidatePublishCaches(
+			ctx,
+			ctxQueryMap,
+			db,
+			rdb,
+			performanceMode,
+			s3Owner,
+			appName,
+			viper.GetViper(),
+			"Updating app",
+		)
+
+		var requestTuples []info.FeedTuple
+		if failed {
+			// An uploaded feed has already replaced the managed one, and the version may list none of the files.
+			isVelopack = isVelopack || updaterType == velopack.UpdaterType
+			isSparkle = isSparkle || updaterType == sparkle.UpdaterType
+			requestTuples = info.TupleFromContext(ctxQueryMap)
+		} else {
+			create.CopyVelopackInstallersToDefault(ctx, ctxQueryMap, s3Owner, fileNames, checkAppVisibility, viper.GetViper())
+		}
+
+		// A version-level change (publish/critical/changelog) or an added artifact can
+		// affect every feed the version has artifacts in — regenerate exactly those
+		// tuples, not the whole app. On any error deriving them, fall back to full.
+		if isVelopack {
+			var tuples []info.FeedTuple
+			if t, err := info.VelopackVersionTuples(ctx, db, objID); err == nil {
+				tuples = append(t, requestTuples...)
+			}
+			info.MaterializeVelopackForTuplesOrFull(ctx, db, viper.GetViper(), s3Owner, appName, tuples, checkAppVisibility)
+		}
+
+		if isSparkle {
+			var tuples []info.FeedTuple
+			if t, err := info.SparkleVersionTuples(ctx, db, objID); err == nil {
+				tuples = append(t, requestTuples...)
+			}
+			info.MaterializeSparkleForTuplesOrFull(ctx, db, viper.GetViper(), s3Owner, appName, tuples, checkAppVisibility)
+		}
+	}
 	if form != nil {
 		files = form.File["file"] // Assuming the field name is "file" not "files"
 		fileNames = create.FileNames(files)
@@ -384,6 +429,9 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 			hashes, length, err := utils.CalculateFileHashes(file)
 			if err != nil {
 				logrus.Error(err)
+				if len(links) > 0 {
+					finalize(true)
+				}
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to calculate file hashes"})
 				return
 			}
@@ -392,6 +440,9 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 			link, ext, err := utils.UploadToS3(ctxQueryMap, s3Owner, file, c, viper.GetViper(), checkAppVisibility)
 			if err != nil {
 				logrus.Error(err)
+				if len(links) > 0 {
+					finalize(true)
+				}
 				c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to upload file to S3"})
 				return
 			}
@@ -420,6 +471,7 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 			versionUpdate, err := repository.UpdateSpecificApp(objID, owner, fileCtxQuery, link, extensions[i], c.Request.Context())
 			if err != nil {
 				logrus.Errorf("Error updating link %d: %v", i, err)
+				finalize(true)
 				// The files before this one stay stored, and a publish the first one made is live.
 				if i > 0 {
 					create.EmitVersionEvent(repository, appID, objID, webhooks.EventVersionUploaded, owner)
@@ -450,39 +502,7 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 		publishEvent = publishTransitionEvent(versionUpdate, publishEvent)
 		appID = versionUpdate.AppID
 	}
-	appName, _ := ctxQueryMap["app_name"].(string)
-	create.InvalidatePublishCaches(
-		c.Request.Context(),
-		ctxQueryMap,
-		db,
-		rdb,
-		performanceMode,
-		s3Owner,
-		appName,
-		viper.GetViper(),
-		"Updating app",
-	)
-
-	create.CopyVelopackInstallersToDefault(c.Request.Context(), ctxQueryMap, s3Owner, fileNames, checkAppVisibility, viper.GetViper())
-
-	// A version-level change (publish/critical/changelog) or an added artifact can
-	// affect every feed the version has artifacts in — regenerate exactly those
-	// tuples, not the whole app. On any error deriving them, fall back to full.
-	if isVelopack {
-		var tuples []info.FeedTuple
-		if t, err := info.VelopackVersionTuples(c.Request.Context(), db, objID); err == nil {
-			tuples = t
-		}
-		info.MaterializeVelopackForTuplesOrFull(c.Request.Context(), db, viper.GetViper(), s3Owner, appName, tuples, checkAppVisibility)
-	}
-
-	if isSparkle {
-		var tuples []info.FeedTuple
-		if t, err := info.SparkleVersionTuples(c.Request.Context(), db, objID); err == nil {
-			tuples = t
-		}
-		info.MaterializeSparkleForTuplesOrFull(c.Request.Context(), db, viper.GetViper(), s3Owner, appName, tuples, checkAppVisibility)
-	}
+	finalize(false)
 
 	// A publish transition reaches every card of the version by itself; a change without one
 	// (changelog, critical, rollout) only edits the cards that exist.

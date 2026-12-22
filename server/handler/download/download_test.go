@@ -2,6 +2,7 @@ package download
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	db "faynoSync/mongod"
 	"faynoSync/server/model"
@@ -172,5 +173,26 @@ func TestDownloadRoutesResolveKey(t *testing.T) {
 				t.Fatalf("looked up %q, want %q", repo.keys, want)
 			}
 		})
+	}
+}
+
+// The body used to be two JSON objects in a row.
+// To verify: In utils.GeneratePresignedURL write the error with c.JSON too; test fails to decode the body.
+func TestDownloadAnswersOneErrorWithoutAStorageClient(t *testing.T) {
+	driver := viper.Get("STORAGE_DRIVER")
+	viper.Set("STORAGE_DRIVER", "unknown")
+	t.Cleanup(func() { viper.Set("STORAGE_DRIVER", driver) })
+	repo := &fakeRepository{artifacts: map[string]*model.PrivateArtifact{"k": {DownloadMode: utils.DownloadModeUnlisted}}}
+	c, recorder := newTestContext(nil)
+	DownloadArtifact(c, repo)
+	if recorder.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", recorder.Code)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body %q: %v", recorder.Body.String(), err)
+	}
+	if body["error"] != "Failed to generate pre-signed URL" {
+		t.Errorf("error = %q", body["error"])
 	}
 }

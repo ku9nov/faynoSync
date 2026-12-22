@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"mime/multipart"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -133,7 +132,6 @@ func UploadToS3(ctxQuery map[string]interface{}, owner string, file *multipart.F
 	storageClient, err := getStorageClient(env)
 	if err != nil {
 		logrus.Errorf("failed to create storage client: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create storage client"})
 		return "", "", err
 	}
 
@@ -144,7 +142,6 @@ func UploadToS3(ctxQuery map[string]interface{}, owner string, file *multipart.F
 	fileReader, err := file.Open()
 	if err != nil {
 		logrus.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to open file for reading"})
 		return "", "", err
 	}
 	defer fileReader.Close()
@@ -159,7 +156,6 @@ func UploadToS3(ctxQuery map[string]interface{}, owner string, file *multipart.F
 		publicLink, err := storageClient.UploadPublicObject(c.Request.Context(), placement.Bucket, placement.Key, fileReader, placement.ContentType)
 		if err != nil {
 			logrus.Errorf("Failed to upload file to storage: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to upload file to storage"})
 			return "", "", err
 		}
 		logrus.Debugf("File uploaded successfully, public link: %s", publicLink)
@@ -169,7 +165,6 @@ func UploadToS3(ctxQuery map[string]interface{}, owner string, file *multipart.F
 		err = storageClient.UploadObject(c.Request.Context(), placement.Bucket, placement.Key, fileReader, placement.ContentType)
 		if err != nil {
 			logrus.Errorf("Failed to upload to private storage: %v", err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to upload file to storage"})
 			return "", "", err
 		}
 		logrus.Debugf("File uploaded successfully to private bucket")
@@ -284,7 +279,6 @@ func GeneratePresignedURL(c *gin.Context, objectKey string, expiration time.Dura
 	storageClient, err := getStorageClient(env)
 	if err != nil {
 		logrus.Errorf("failed to create storage client: %v", err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create storage client"})
 		return "", err
 	}
 
