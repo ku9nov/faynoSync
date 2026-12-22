@@ -279,12 +279,12 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 		return
 	}
 
-	cleanupCtx, cancelCleanup := utils.DetachedContext(c.Request.Context())
-	defer cancelCleanup()
-
 	// The documents are already gone, so storage failures must not abort the rest
 	// of the cleanup - report the leftovers instead.
 	failedLinks := deleteLinksFromStorage(links, checkAppVisibility, env)
+
+	cleanupCtx, cancelCleanup := utils.DetachedContext(c.Request.Context())
+	defer cancelCleanup()
 
 	create.InvalidateAppCaches(cleanupCtx, db, rdb, performanceMode, owner, appName, channels, env)
 
@@ -397,10 +397,10 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 		return
 	}
 
+	failedLinks := deleteLinksFromStorage(links, checkAppVisibility, env)
+
 	cleanupCtx, cancelCleanup := utils.DetachedContext(c.Request.Context())
 	defer cancelCleanup()
-
-	failedLinks := deleteLinksFromStorage(links, checkAppVisibility, env)
 
 	if result {
 		create.InvalidateAppCaches(cleanupCtx, db, rdb, performanceMode, owner, ctxQueryMap["app_name"].(string), []string{cacheChannel}, env)
