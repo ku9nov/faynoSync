@@ -39,9 +39,6 @@ func MaterializeVelopackForApp(ctx context.Context, database *mongo.Database, en
 }
 
 func MaterializeVelopackFeeds(ctx context.Context, database *mongo.Database, storageClient utils.StorageClient, env *viper.Viper, owner, appName string, private bool) error {
-	if skipPrivateMaterialization("velopack feed", owner, appName, private) {
-		return nil
-	}
 	tuples, err := discoverVelopackTuples(ctx, database, owner, appName)
 	if err != nil {
 		return err
@@ -50,7 +47,7 @@ func MaterializeVelopackFeeds(ctx context.Context, database *mongo.Database, sto
 		logrus.Debugf("No velopack versions for %s/%s, skipping feed materialization", owner, appName)
 		return nil
 	}
-	return materializeVelopackKeys(ctx, database, storageClient, env, owner, appName, tuples)
+	return materializeVelopackKeys(ctx, database, storageClient, env, owner, appName, tuples, private)
 }
 
 func MaterializeVelopackForTuples(ctx context.Context, database *mongo.Database, env *viper.Viper, owner, appName string, tuples []FeedTuple, private bool) {
@@ -74,18 +71,15 @@ func MaterializeVelopackForTuplesOrFull(ctx context.Context, database *mongo.Dat
 }
 
 func MaterializeVelopackFeedsForTuples(ctx context.Context, database *mongo.Database, storageClient utils.StorageClient, env *viper.Viper, owner, appName string, tuples []FeedTuple, private bool) error {
-	if skipPrivateMaterialization("velopack feed", owner, appName, private) {
-		return nil
-	}
 	keys := velopackKeysFromTuples(tuples)
 	if len(keys) == 0 {
 		return nil
 	}
-	return materializeVelopackKeys(ctx, database, storageClient, env, owner, appName, keys)
+	return materializeVelopackKeys(ctx, database, storageClient, env, owner, appName, keys, private)
 }
 
-func materializeVelopackKeys(ctx context.Context, database *mongo.Database, storageClient utils.StorageClient, env *viper.Viper, owner, appName string, keys []velopackFeedKey) error {
-	bucketName := env.GetString("S3_BUCKET_NAME")
+func materializeVelopackKeys(ctx context.Context, database *mongo.Database, storageClient utils.StorageClient, env *viper.Viper, owner, appName string, keys []velopackFeedKey, private bool) error {
+	bucketName := feedBucket(env, private)
 	var errs []error
 	for _, key := range keys {
 		releases, err := loadVelopackReleases(ctx, database, owner, appName, key.channel, key.platform, key.arch)
@@ -101,7 +95,7 @@ func materializeVelopackKeys(ctx context.Context, database *mongo.Database, stor
 		}
 
 		objectKey := velopack.FeedObjectKey(owner, appName, key.platform, key.arch, key.channel)
-		if err := writeVelopackFeed(ctx, storageClient, bucketName, objectKey, feed); err != nil {
+		if err := writeVelopackFeed(ctx, storageClient, bucketName, objectKey, feed, private); err != nil {
 			errs = append(errs, fmt.Errorf("write feed %s: %w", objectKey, err))
 			continue
 		}
@@ -186,7 +180,7 @@ func discoverVelopackTuples(ctx context.Context, database *mongo.Database, owner
 	return tuples, nil
 }
 
-func writeVelopackFeed(ctx context.Context, storageClient utils.StorageClient, bucketName, objectKey string, feed []byte) error {
+func writeVelopackFeed(ctx context.Context, storageClient utils.StorageClient, bucketName, objectKey string, feed []byte, private bool) error {
 	if statClient, ok := storageClient.(cdnObjectStatClient); ok {
 		existingETag, exists, err := statClient.GetObjectETag(ctx, bucketName, objectKey)
 		if err != nil {
@@ -201,7 +195,11 @@ func writeVelopackFeed(ctx context.Context, storageClient utils.StorageClient, b
 	}
 
 	fileReader := &memoryFile{Reader: bytes.NewReader(feed)}
-	if uploader, ok := storageClient.(cdnPublicUploaderWithCacheControl); ok {
+	if private {
+		if err := storageClient.UploadObject(ctx, bucketName, objectKey, fileReader, "application/json"); err != nil {
+			return fmt.Errorf("failed to write velopack feed %s/%s: %w", bucketName, objectKey, err)
+		}
+	} else if uploader, ok := storageClient.(cdnPublicUploaderWithCacheControl); ok {
 		if _, err := uploader.UploadPublicObjectWithCacheControl(ctx, bucketName, objectKey, fileReader, "application/json", latestResponseCacheControl); err != nil {
 			return fmt.Errorf("failed to write velopack feed %s/%s: %w", bucketName, objectKey, err)
 		}
@@ -260,6 +258,9 @@ func buildMetaNameResolver(ctx context.Context, metaCollection *mongo.Collection
 				break
 			}
 		}
+	}
+	if err := cursor.Err(); err != nil {
+		return nil, fmt.Errorf("failed to resolve apps_meta names: %w", err)
 	}
 
 	return resolver, nil

@@ -125,6 +125,10 @@ func CopyVelopackInstallersToDefault(ctx context.Context, ctxQuery map[string]in
 	if updater, _ := ctxQuery["updater"].(string); updater != velopack.UpdaterType {
 		return
 	}
+	// The flat copy has no artifact record, so /download could never resolve it for a private app.
+	if checkAppVisibility {
+		return
+	}
 
 	hasInstaller := false
 	for _, fileName := range fileNames {
@@ -145,11 +149,6 @@ func CopyVelopackInstallersToDefault(ctx context.Context, ctxQuery map[string]in
 	}
 
 	bucketName := env.GetString("S3_BUCKET_NAME")
-	public := true
-	if checkAppVisibility {
-		bucketName = env.GetString("S3_BUCKET_NAME_PRIVATE")
-		public = false
-	}
 
 	for _, fileName := range fileNames {
 		if !velopack.IsInstallerFile(fileName) {
@@ -157,7 +156,7 @@ func CopyVelopackInstallersToDefault(ctx context.Context, ctxQuery map[string]in
 		}
 		srcKey := velopack.InstallerVersionedKey(ctxQuery, owner, fileName)
 		dstKey := velopack.InstallerDefaultKey(ctxQuery, owner, fileName)
-		if err := storageClient.CopyObject(ctx, bucketName, srcKey, dstKey, public); err != nil {
+		if err := storageClient.CopyObject(ctx, bucketName, srcKey, dstKey, true); err != nil {
 			logrus.Errorf("Failed to copy velopack installer %s -> %s: %v", srcKey, dstKey, err)
 			continue
 		}
@@ -321,6 +320,11 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 	if !ok {
 		return
 	}
+	channel, _ := ctxQueryMap["channel"].(string)
+	if err := updaters.ValidatePrivateFeedChannel(updaterType, channel, fileNames, checkAppVisibility); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	// Checked before any object is written, so a rejected request neither overwrites a
 	// stored file nor leaves a partially recorded version behind.
 	_, requestConflict, storedConflict, err := PlanUploadPlacements(c.Request.Context(), db, owner, ctxQueryMap, fileNames, viper.GetViper(), checkAppVisibility, false)
@@ -337,6 +341,12 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 		c.JSON(http.StatusConflict, gin.H{"error": storedConflict})
 		return
 	}
+	finalize := func(storedNames []string) {
+		FinalizeUpload(c.Request.Context(), db, rdb, performanceMode, ctxQueryMap, owner, appName, storedNames, checkAppVisibility, viper.GetViper())
+	}
+	// An uploaded feed has already replaced the managed one when a later file fails. The names are left out:
+	// a failed upload must not become the default installer.
+	finalizeFailed := func() { finalize(nil) }
 	var links []string
 	var extensions []string
 	var fileHashes []map[string]string
@@ -346,6 +356,9 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 		hashes, length, err := utils.CalculateFileHashes(file)
 		if err != nil {
 			logrus.Error(err)
+			if len(links) > 0 {
+				finalizeFailed()
+			}
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to calculate file hashes"})
 			return
 		}
@@ -355,6 +368,9 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 		link, ext, err := utils.UploadToS3(ctxQueryMap, owner, file, c, viper.GetViper(), checkAppVisibility)
 		if err != nil {
 			logrus.Error(err)
+			if len(links) > 0 {
+				finalizeFailed()
+			}
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to upload file to S3"})
 			return
 		}
@@ -383,24 +399,14 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 		result, err := repository.Upload(fileCtxQuery, link, extensions[i], uploadRequest.Username, c.Request.Context(), rdb, viper.GetViper(), checkAppVisibility)
 		if err != nil {
 			logrus.Error(err)
+			finalizeFailed()
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
 		}
 		results = append(results, result)
 	}
 
-	FinalizeUpload(
-		c.Request.Context(),
-		db,
-		rdb,
-		performanceMode,
-		ctxQueryMap,
-		owner,
-		appName,
-		fileNames,
-		checkAppVisibility,
-		viper.GetViper(),
-	)
+	finalize(fileNames)
 
 	if len(results) == 0 {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "no results found. Please check your files."})

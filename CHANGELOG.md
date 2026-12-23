@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.13.0
+
+### Changes
+
+* **New Features**
+  * Private apps can use Sparkle, Velopack, and Electron Builder update feeds with access-controlled downloads.
+  * Private Velopack feed files are checked against the configured channel.
+  * Private artifact downloads support path-based links.
+* **Improvements**
+  * Long application names wrap within dashboard cards, with the full name available in the title.
+  * Private apps can use more updater options when configuring CI uploads.
+* **Bug Fixes**
+  * Improved handling of encoded artifact links and download paths.
+  * Private feed and signed artifacts can’t be deleted, and uploads detect conflicts when reusing artifact keys.
+  * Failed uploads and updates are less likely to leave incomplete changes behind.
+
 ## v2.12.0
 
 ### Upgrading from v2.11

@@ -25,6 +25,15 @@ describe('application list', () => {
     expect(within(appCard('alpha')).getByText('First app')).toBeInTheDocument();
   });
 
+  it('clamps a long app name inside the title column', async () => {
+    const name = 'faynosyncSparkleExampleWithAVeryLongName';
+    db.apps = [{ ...db.apps[0], AppName: name }];
+    renderList();
+    const heading = await screen.findByRole('heading', { level: 3, name });
+    expect(heading).toHaveAttribute('title', name);
+    expect(within(heading).getByRole('button')).toHaveClass('line-clamp-2', 'max-w-full', 'break-words');
+  });
+
   it('shows the empty state', async () => {
     db.apps = [];
     renderList();

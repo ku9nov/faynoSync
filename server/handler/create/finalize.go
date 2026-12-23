@@ -5,6 +5,7 @@ import (
 	db "faynoSync/mongod"
 	"faynoSync/server/handler/info"
 	"faynoSync/server/model"
+	"faynoSync/server/utils"
 	"faynoSync/server/utils/updaters/sparkle"
 	"faynoSync/server/utils/updaters/velopack"
 	"faynoSync/server/webhooks"
@@ -31,6 +32,9 @@ func FinalizeUpload(
 	checkAppVisibility bool,
 	env *viper.Viper,
 ) {
+	ctx, cancel := utils.DetachedContext(ctx)
+	defer cancel()
+
 	InvalidatePublishCaches(
 		ctx,
 		ctxQueryMap,

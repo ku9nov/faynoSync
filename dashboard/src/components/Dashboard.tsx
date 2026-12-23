@@ -1344,7 +1344,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   className="text-xl font-semibold sharedCardTitle"
                   title={app.AppName}
                 >
-                  <button type="button" className="line-clamp-2 break-words rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300">
+                  <button type="button" className="line-clamp-2 max-w-full break-words rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-300">
                     {app.AppName}
                   </button>
                 </h3>

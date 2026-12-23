@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"mime/multipart"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -37,15 +36,10 @@ type ServerSettings struct {
 func extractParamsFromPost(c *gin.Context) (map[string]interface{}, error) {
 	jsonData := c.PostForm("data")
 	if jsonData == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "No JSON data provided"})
 		return nil, errors.New("no JSON data provided")
 	}
 	logrus.Debug("JSON data: ", jsonData)
-	result, err := ParseUploadData(jsonData)
-	if errors.Is(err, errInvalidUploadJSON) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid JSON data"})
-	}
-	return result, err
+	return ParseUploadData(jsonData)
 }
 
 var errInvalidUploadJSON = errors.New("invalid JSON data")

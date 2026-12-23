@@ -5,6 +5,7 @@ import (
 	"faynoSync/server/model"
 
 	"github.com/sirupsen/logrus"
+	"github.com/spf13/viper"
 	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
@@ -21,6 +22,14 @@ func skipPrivateMaterialization(kind, owner, appName string, private bool) bool 
 		logrus.Debugf("Skipping %s materialization for private app %s/%s", kind, owner, appName)
 	}
 	return private
+}
+
+// feedBucket keeps a private app's feeds out of the public bucket: they are read only through the /download gate.
+func feedBucket(env *viper.Viper, private bool) string {
+	if private {
+		return env.GetString("S3_BUCKET_NAME_PRIVATE")
+	}
+	return env.GetString("S3_BUCKET_NAME")
 }
 
 func TupleFromContext(ctxQueryMap map[string]interface{}) []FeedTuple {
