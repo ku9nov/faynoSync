@@ -188,8 +188,9 @@ func TestFetchLatestVersionOfAppHandlerResponse(t *testing.T) {
 	}
 }
 
-// To verify: In FetchLatestVersionOfApp pass http.StatusInternalServerError to authorizeReadRequest; both cases fail (500).
-func TestFetchLatestVersionOfApp_UnknownAndDeniedAppsAre404(t *testing.T) {
+// To verify: In FetchLatestVersionOfApp pass http.StatusInternalServerError to authorizeReadRequest; both app cases
+// fail (500). Drop the db.ErrChannelNotFound branch there; the channel case fails (500).
+func TestFetchLatestVersionOfApp_UnknownAppOrChannelIs404(t *testing.T) {
 	ctx, database, repo := ldSetup(t)
 	_, err := database.Collection("apps_meta").InsertOne(ctx, bson.M{"app_name": "secret", "owner": ldOwner, "private": true, "download_mode": "strict"})
 	if err != nil {
@@ -199,14 +200,19 @@ func TestFetchLatestVersionOfApp_UnknownAndDeniedAppsAre404(t *testing.T) {
 	router := gin.New()
 	router.GET("/apps/latest", func(c *gin.Context) { FetchLatestVersionOfApp(c, repo, nil, false) })
 
-	for name, app := range map[string]string{"unknown app": "nosuchapp", "strict private app without a token": "secret"} {
+	const appNotFound = "app_name not found in apps_meta collection"
+	for name, tc := range map[string]struct{ app, channel, want string }{
+		"unknown app":                        {"nosuchapp", "stable", appNotFound},
+		"strict private app without a token": {"secret", "stable", appNotFound},
+		"unknown channel":                    {ldApp, "nosuch", "channel not found"},
+	} {
 		t.Run(name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/apps/latest?app_name="+app+"&channel=stable&owner="+ldOwner, nil))
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/apps/latest?app_name="+tc.app+"&channel="+tc.channel+"&owner="+ldOwner, nil))
 			if w.Code != http.StatusNotFound {
 				t.Errorf("status = %d, want 404", w.Code)
 			}
-			if want := `{"error":"app_name not found in apps_meta collection"}`; w.Body.String() != want {
+			if want := `{"error":"` + tc.want + `"}`; w.Body.String() != want {
 				t.Errorf("body = %s, want %s", w.Body.String(), want)
 			}
 		})
