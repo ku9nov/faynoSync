@@ -413,7 +413,7 @@ func FetchLatestVersionOfApp(c *gin.Context, repository db.AppRepository, rdb *r
 	ctx, ctxErr := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer ctxErr()
 
-	access, allowed := authorizeReadRequest(ctx, c, repository, params, http.StatusInternalServerError)
+	access, allowed := authorizeReadRequest(ctx, c, repository, params, http.StatusNotFound)
 	if !allowed {
 		return
 	}

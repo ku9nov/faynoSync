@@ -3,6 +3,8 @@ package info
 import (
 	"context"
 	"faynoSync/server/model"
+	"path"
+	"strings"
 
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
@@ -72,13 +74,19 @@ func versionTuples(ctx context.Context, database *mongo.Database, versionID prim
 	return tuples, nil
 }
 
+// isFeedFile picks out feeds by extension: only Velopack feeds are .json and only Sparkle feeds are .xml.
+// The feed file counts without a package next to it, because deleting it takes away the feed of the other versions.
+func isFeedFile(a model.Artifact, ext string) bool {
+	return a.IsFeed && strings.EqualFold(path.Ext(a.Link), ext)
+}
+
 // SparkleVersionTuples returns every (channel, platform, arch) whose feed can be
 // affected by a version-level change to this version's sparkle artifacts.
 func SparkleVersionTuples(ctx context.Context, database *mongo.Database, versionID primitive.ObjectID) ([]FeedTuple, error) {
-	return versionTuples(ctx, database, versionID, func(a model.Artifact) bool { return a.Sparkle != nil })
+	return versionTuples(ctx, database, versionID, func(a model.Artifact) bool { return a.Sparkle != nil || isFeedFile(a, ".xml") })
 }
 
 // VelopackVersionTuples is the velopack counterpart of SparkleVersionTuples.
 func VelopackVersionTuples(ctx context.Context, database *mongo.Database, versionID primitive.ObjectID) ([]FeedTuple, error) {
-	return versionTuples(ctx, database, versionID, func(a model.Artifact) bool { return a.Velopack != nil })
+	return versionTuples(ctx, database, versionID, func(a model.Artifact) bool { return a.Velopack != nil || isFeedFile(a, ".json") })
 }
