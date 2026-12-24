@@ -58,5 +58,8 @@
     "typescript": "^5.9.3",
     "vite": "^6.4.6",
     "vitest": "^4.1.12"
+  },
+  "resolutions": {
+    "postcss-selector-parser": "^6.1.6"
   }
 }

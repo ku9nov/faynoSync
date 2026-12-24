@@ -3,6 +3,7 @@ package info
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	db "faynoSync/mongod"
 	"faynoSync/server/utils"
 	"faynoSync/server/utils/updaters"
@@ -413,7 +414,7 @@ func FetchLatestVersionOfApp(c *gin.Context, repository db.AppRepository, rdb *r
 	ctx, ctxErr := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer ctxErr()
 
-	access, allowed := authorizeReadRequest(ctx, c, repository, params, http.StatusInternalServerError)
+	access, allowed := authorizeReadRequest(ctx, c, repository, params, http.StatusNotFound)
 	if !allowed {
 		return
 	}
@@ -448,7 +449,11 @@ func FetchLatestVersionOfApp(c *gin.Context, repository db.AppRepository, rdb *r
 	checkResult, err := repository.FetchLatestVersionOfApp(params["app_name"].(string), params["channel"].(string), params["platform"].(string), params["arch"].(string), params["package"].(string), ctx, params["owner"].(string))
 	if err != nil {
 		logrus.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		if errors.Is(err, db.ErrChannelNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch latest version"})
 		return
 	}
 

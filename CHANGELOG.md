@@ -1,5 +1,17 @@
 # Changelog
 
+## v2.13.1
+
+### Changes
+
+- `GET /apps/latest` returns `404` instead of `500` for an unknown app or channel and for a `strict` private app without a valid credential.
+- `DELETE /apps/delete` returns `409` for versions with TUF-signed artifacts: unsign them first, as `/artifact/delete` already requires.
+- Dashboard: updated `postcss-selector-parser` to 6.1.6 (CVE-2026-144684); it is used only at build time.
+
+### Fixed
+
+- Deleting the last version of a channel, platform and arch empties its Velopack or Sparkle feed; in some cases the feed kept offering the deleted version.
+
 ## v2.13.0
 
 ### Changes

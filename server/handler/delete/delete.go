@@ -53,6 +53,20 @@ func isArtifactIndexOutOfRange(err error) bool {
 	return errors.Is(err, db.ErrArtifactIndexOutOfRange)
 }
 
+type versionTuplesFunc func(context.Context, *mongo.Database, primitive.ObjectID) ([]info.FeedTuple, error)
+
+func versionsFeedTuples(ctx context.Context, database *mongo.Database, ids []primitive.ObjectID, tuplesOf versionTuplesFunc) ([]info.FeedTuple, error) {
+	var tuples []info.FeedTuple
+	for _, id := range ids {
+		found, err := tuplesOf(ctx, database, id)
+		if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, fmt.Errorf("version %s: %w", id.Hex(), err)
+		}
+		tuples = append(tuples, found...)
+	}
+	return tuples, nil
+}
+
 func deleteLinksFromStorage(links []string, private bool, env *viper.Viper) []string {
 	var failed []string
 	keys := make([]string, 0, len(links))
@@ -103,6 +117,27 @@ func parseVersionIDs(rawIDs []string) ([]primitive.ObjectID, string, error) {
 	}
 
 	return ids, "", nil
+}
+
+// Without the records, the TUF unsign can no longer find the targets to take out of the metadata.
+func respondOnSignedVersions(c *gin.Context, versions []*model.SpecificAppWithoutIDs) bool {
+	var signed []string
+	for _, version := range versions {
+		for _, artifact := range version.Artifacts {
+			if artifact.TufSigned {
+				signed = append(signed, version.Version)
+				break
+			}
+		}
+	}
+	if len(signed) == 0 {
+		return false
+	}
+	c.JSON(http.StatusConflict, gin.H{
+		"error":   db.ErrSignedArtifactDelete.Error(),
+		"details": "signed versions: " + strings.Join(signed, ", "),
+	})
+	return true
 }
 
 // respondOnMissingVersions answers a request that names at least one version the
@@ -254,6 +289,27 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 		return
 	}
 
+	if respondOnSignedVersions(c, versions) {
+		return
+	}
+
+	// Resolved before the delete: app-wide discovery afterwards misses a feed whose last version is gone.
+	var velopackTuples, sparkleTuples []info.FeedTuple
+	if hasVelopackLink(links) {
+		if velopackTuples, err = versionsFeedTuples(ctx, db, ids, info.VelopackVersionTuples); err != nil {
+			logrus.Errorf("failed to resolve velopack feeds of app %s: %v", appName, err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve the version's feeds"})
+			return
+		}
+	}
+	if hasSparkleLink(links) {
+		if sparkleTuples, err = versionsFeedTuples(ctx, db, ids, info.SparkleVersionTuples); err != nil {
+			logrus.Errorf("failed to resolve sparkle feeds of app %s: %v", appName, err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to resolve the version's feeds"})
+			return
+		}
+	}
+
 	//request on repository
 	result, err := repository.DeleteVersionsByIDs(ids, owner, ctx)
 	if err != nil {
@@ -289,11 +345,11 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 	create.InvalidateAppCaches(cleanupCtx, db, rdb, performanceMode, owner, appName, channels, env)
 
 	if hasVelopackLink(links) {
-		info.MaterializeVelopackForApp(cleanupCtx, db, env, owner, appName, checkAppVisibility)
+		info.MaterializeVelopackForTuplesOrFull(cleanupCtx, db, env, owner, appName, velopackTuples, checkAppVisibility)
 	}
 
 	if hasSparkleLink(links) {
-		info.MaterializeSparkleForApp(cleanupCtx, db, env, owner, appName, checkAppVisibility)
+		info.MaterializeSparkleForTuplesOrFull(cleanupCtx, db, env, owner, appName, sparkleTuples, checkAppVisibility)
 	}
 
 	response := gin.H{"deleteSpecificAppResult.DeletedCount": result}

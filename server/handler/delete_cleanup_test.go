@@ -226,6 +226,94 @@ func TestClientDisconnect_DoesNotStopTheCleanup(t *testing.T) {
 	}
 }
 
+func sparkleFiles(version string) []testFile {
+	archive := "MyApp-" + version + ".zip"
+	return []testFile{
+		{archive, "zip " + version},
+		{"appcast.xml", fmt.Sprintf(`<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0"><channel><item><title>%s</title><sparkle:version>%s</sparkle:version><enclosure url="https://example.com/%s" sparkle:edSignature="sig" length="9" type="application/octet-stream"/></item></channel></rss>`, version, version, archive)},
+	}
+}
+
+// A generated feed that the version does not list as its own artifact is not deleted with the version's files,
+// and once the last version is gone app-wide discovery no longer visits it.
+// To verify: In DeleteSpecificVersionOfApp call Materialize*ForApp instead of Materialize*ForTuplesOrFull; every
+// case fails (the feed still offers the deleted version).
+func TestDeleteVersion_LastOneEmptiesItsFeed(t *testing.T) {
+	deleteFeedArtifact := func(t *testing.T, f *cleanupFixture, id primitive.ObjectID, version, feed string) {
+		w := f.deleteArtifact(f.ctx, id, version, map[string]any{"artifacts_to_delete": f.index(t, id, feed)})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
+	for name, tc := range map[string]struct {
+		upload func(*testing.T, *cleanupFixture) []primitive.ObjectID
+		feeds  func(*cleanupFixture) []string
+	}{
+		"velopack feed uploaded under the vpk default name": {
+			upload: func(t *testing.T, f *cleanupFixture) []primitive.ObjectID {
+				files := velopackFiles("1.0.0")
+				files[1].name = "releases.win.json"
+				return []primitive.ObjectID{f.upload(t, "1.0.0", "windows", "velopack", files...)}
+			},
+			feeds: func(f *cleanupFixture) []string { return []string{f.velopackKey("windows", "releases.stable.json")} },
+		},
+		"feed artifacts deleted before their versions": {
+			upload: func(t *testing.T, f *cleanupFixture) []primitive.ObjectID {
+				velopackID := f.upload(t, "1.0.0", "windows", "velopack", velopackFiles("1.0.0")...)
+				deleteFeedArtifact(t, f, velopackID, "1.0.0", "releases.stable.json")
+				sparkleID := f.upload(t, "2.0.0", "linux", "sparkle", sparkleFiles("2.0.0")...)
+				deleteFeedArtifact(t, f, sparkleID, "2.0.0", "appcast.stable.xml")
+				return []primitive.ObjectID{velopackID, sparkleID}
+			},
+			feeds: func(f *cleanupFixture) []string {
+				return []string{
+					f.velopackKey("windows", "releases.stable.json"),
+					fmt.Sprintf("sparkle/%s/%s/linux/x64/appcast.stable.xml", f.owner, f.app),
+				}
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newCleanupFixture(t)
+			ids := tc.upload(t, f)
+			for _, feed := range tc.feeds(f) {
+				require.Contains(t, f.object(t, feed), "MyApp-", "%s before the delete", feed)
+			}
+			w := f.deleteVersion(f.ctx, ids...)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			for _, feed := range tc.feeds(f) {
+				assert.NotContains(t, f.object(t, feed), "MyApp-", "%s after the delete", feed)
+			}
+		})
+	}
+}
+
+// A version can still list a platform's feed file after its last package there is gone.
+// To verify: In VelopackVersionTuples and SparkleVersionTuples drop the feed-file condition; both cases fail
+// (the linux feed is deleted with the version and not written back).
+func TestDeleteVersion_KeepsFeedOfPlatformWithoutPackages(t *testing.T) {
+	for updater, tc := range map[string]struct {
+		files func(string) []testFile
+		feed  string
+	}{
+		"velopack": {velopackFiles, "releases.stable.json"},
+		"sparkle":  {sparkleFiles, "appcast.stable.xml"},
+	} {
+		t.Run(updater, func(t *testing.T) {
+			f := newCleanupFixture(t)
+			f.upload(t, "1.0.0", "linux", updater, tc.files("1.0.0")...)
+			id := f.upload(t, "1.0.1", "linux", updater, tc.files("1.0.1")...)
+			f.upload(t, "1.0.1", "windows", updater, tc.files("1.0.1")...)
+			w := f.deleteArtifact(f.ctx, id, "1.0.1", map[string]any{"artifacts_to_delete": f.index(t, id, "linux/x64/MyApp-1.0.1")})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+			w = f.deleteVersion(f.ctx, id)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			feed := f.object(t, fmt.Sprintf("%s/%s/%s/linux/x64/%s", updater, f.owner, f.app, tc.feed))
+			assert.Contains(t, feed, "MyApp-1.0.0")
+			assert.NotContains(t, feed, "MyApp-1.0.1")
+		})
+	}
+}
+
 // To verify: In FinalizeUpload use the caller's context; test fails (cached response kept, raw feed left in place).
 func TestClientDisconnect_DoesNotStopFinalizeUpload(t *testing.T) {
 	f := newCleanupFixture(t)
@@ -264,6 +352,26 @@ func TestDeleteArtifact_SignedArtifactRefused(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "unsign")
 	assert.Len(t, storedArtifactLinks(t, f.handlerFixture, id), 1)
 	assert.Empty(t, f.storage.deletedPaths())
+}
+
+// To verify: In DeleteSpecificVersionOfApp drop the respondOnSignedVersions call; both cases fail (200).
+func TestDeleteVersion_SignedArtifactRefused(t *testing.T) {
+	f := newCleanupFixture(t)
+	unsigned := f.upload(t, "1.0.0", "windows", "manual", testFile{"MyApp.exe", "exe"})
+	signed := f.upload(t, "1.0.1", "windows", "manual", testFile{"MyApp.exe", "exe"})
+	f.upload(t, "1.0.1", "linux", "manual", testFile{"MyApp.deb", "deb"})
+	_, err := f.db.Collection("apps").UpdateOne(context.Background(), bson.M{"_id": signed}, bson.M{"$set": bson.M{"artifacts.1.tuf_signed": true}})
+	require.NoError(t, err)
+	for name, ids := range map[string][]primitive.ObjectID{"one version": {signed}, "together with an unsigned one": {unsigned, signed}} {
+		t.Run(name, func(t *testing.T) {
+			w := f.deleteVersion(f.ctx, ids...)
+			require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+			assert.JSONEq(t, `{"error":"the artifact is signed with TUF; unsign it before deleting it","details":"signed versions: 1.0.1"}`, w.Body.String())
+			assert.Len(t, storedArtifactLinks(t, f.handlerFixture, unsigned), 1)
+			assert.Len(t, storedArtifactLinks(t, f.handlerFixture, signed), 2)
+			assert.Empty(t, f.storage.deletedPaths())
+		})
+	}
 }
 
 // The body used to be two JSON objects in a row.

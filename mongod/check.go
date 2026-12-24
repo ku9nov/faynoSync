@@ -462,8 +462,11 @@ func (c *appRepository) FetchLatestVersionOfApp(appName, channel, platform, arch
 	if channel != "" {
 		channelFilter := bson.D{{Key: "channel_name", Value: channel}, {Key: "owner", Value: owner}}
 		err := metaCollection.FindOne(ctx, channelFilter).Decode(&channelMeta)
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, ErrChannelNotFound
+		}
 		if err != nil {
-			return nil, errors.New("channel not found in apps_meta collection")
+			return nil, fmt.Errorf("find channel: %w", err)
 		}
 	}
 	collection := c.client.Database(c.config.Database).Collection("apps")
