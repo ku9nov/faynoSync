@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `RATE_LIMIT_PUBLIC_PER_IP_PER_MINUTE`: optional per-IP limit for each public route (`/checkVersion`, `/apps/latest`, `/telemetry/beacon`, `/velopack/...`, `/update/.../RELEASES`, `/download`). Off by default. Over the limit: `429` with `Retry-After`; if Redis fails, requests pass.
+
 ## v2.13.1
 
 ### Changes

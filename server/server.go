@@ -6,12 +6,14 @@ import (
 	"faynoSync/redisdb"
 	"faynoSync/server/dashboard"
 	"faynoSync/server/handler"
+	"faynoSync/server/ratelimit"
 	"faynoSync/server/tuf"
 	tuf_metadata "faynoSync/server/tuf/metadata"
 	"faynoSync/server/utils"
 	"faynoSync/server/webhooks"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -22,6 +24,7 @@ import (
 const (
 	insecureDevSecretPrefix = "insecure-dev-"
 	minJWTSecretBytes       = 32
+	envPublicRateLimit      = "RATE_LIMIT_PUBLIC_PER_IP_PER_MINUTE"
 )
 
 func validateSecrets(config *viper.Viper, releaseMode bool) error {
@@ -55,8 +58,42 @@ func validateSecrets(config *viper.Viper, releaseMode bool) error {
 	return nil
 }
 
+// An unparsable value must not silently turn the limit off.
+func publicRateLimit(config *viper.Viper) (int64, error) {
+	raw := config.GetString(envPublicRateLimit)
+	if raw == "" {
+		return 0, nil
+	}
+	perMinute, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || perMinute < 0 {
+		return 0, fmt.Errorf("invalid %s %q: expected a whole number, 0 turns the limit off", envPublicRateLimit, raw)
+	}
+	return perMinute, nil
+}
+
+func registerPublicRoutes(router *gin.Engine, handler handler.AppHandler, rateLimit, telemetry gin.HandlerFunc) {
+	// Add squirrel_windows updater compatibility
+	router.GET("/update/:owner/:app/:channel/:platform/:arch/:version/RELEASES", rateLimit, handler.SquirrelReleases)
+
+	// Velopack dynamic feed
+	router.GET("/velopack/:owner/:app/:platform/:arch/*feed", rateLimit, handler.FindVelopackFeed)
+
+	router.GET("/checkVersion", rateLimit, handler.FindLatestVersion)
+	router.GET("/apps/latest", rateLimit, handler.FetchLatestVersionOfApp)
+	router.GET("/telemetry/beacon", telemetry, rateLimit, handler.TelemetryBeacon)
+
+	// Access to private artifacts is decided per app inside the handler, so the route stays outside authMiddleware.
+	router.GET("/download", rateLimit, handler.DownloadArtifact)
+	// Path form of the same gate: feed updaters resolve the files next to a feed relative to its URL.
+	router.GET("/download/*key", rateLimit, handler.DownloadArtifact)
+}
+
 func StartServer(config *viper.Viper) {
 	if err := validateSecrets(config, gin.Mode() == gin.ReleaseMode); err != nil {
+		logrus.Fatal(err)
+	}
+	publicPerMinute, err := publicRateLimit(config)
+	if err != nil {
 		logrus.Fatal(err)
 	}
 
@@ -108,15 +145,7 @@ func StartServer(config *viper.Viper) {
 
 	router.Use(corsMiddleware(allowedOrigins))
 
-	// Add squirrel_windows updater compatibility
-	router.GET("/update/:owner/:app/:channel/:platform/:arch/:version/RELEASES", handler.SquirrelReleases)
-
-	// Velopack dynamic feed
-	router.GET("/velopack/:owner/:app/:platform/:arch/*feed", handler.FindVelopackFeed)
-
-	router.GET("/checkVersion", handler.FindLatestVersion)
-	router.GET("/apps/latest", handler.FetchLatestVersionOfApp)
-	router.GET("/telemetry/beacon", telemetryMiddleware(config), handler.TelemetryBeacon)
+	registerPublicRoutes(router, handler, ratelimit.PublicPerIP(redisClient, publicPerMinute), telemetryMiddleware(config))
 	if config.GetString("API_KEY") != "" {
 		router.POST("/signup", handler.SignUp)
 	} else {
@@ -128,10 +157,6 @@ func StartServer(config *viper.Viper) {
 		router.POST("/reports/ingest", handler.IngestReport)
 	}
 
-	// Access to private artifacts is decided per app inside the handler, so the route stays outside authMiddleware.
-	router.GET("/download", handler.DownloadArtifact)
-	// Path form of the same gate: feed updaters resolve the files next to a feed relative to its URL.
-	router.GET("/download/*key", handler.DownloadArtifact)
 	router.Use(authMiddleware)
 
 	// App routes

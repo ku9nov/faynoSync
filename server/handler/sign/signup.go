@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"faynoSync/mongod"
 	"faynoSync/server/model"
+	"faynoSync/server/ratelimit"
 	"faynoSync/server/utils"
 	"net/http"
 	"os"
@@ -16,7 +17,7 @@ import (
 )
 
 func SignUp(c *gin.Context, database *mongo.Database, client *mongo.Client, rdb *redis.Client) {
-	if !enforceRateLimits(c, rdb, []rateLimit{signupIPLimit(c), signupGlobalLimit}, timeNow()) {
+	if !enforceRateLimits(c, rdb, []ratelimit.Limit{signupIPLimit(c), signupGlobalLimit}, timeNow()) {
 		return
 	}
 
