@@ -3,6 +3,7 @@ package info
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"faynoSync/server/utils"
 
@@ -15,7 +16,7 @@ func TelemetryBeacon(c *gin.Context, rdb *redis.Client) {
 	params := map[string]interface{}{
 		"owner":    c.Query("owner"),
 		"app_name": c.Query("app_name"),
-		"version":  c.Query("version"),
+		"version":  strings.ReplaceAll(c.Query("version"), "-", "."),
 		"channel":  c.Query("channel"),
 		"platform": c.Query("platform"),
 		"arch":     c.Query("arch"),
