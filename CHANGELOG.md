@@ -6,6 +6,12 @@
 
 - `RATE_LIMIT_PUBLIC_PER_IP_PER_MINUTE`: optional per-IP limit for each public route (`/checkVersion`, `/apps/latest`, `/telemetry/beacon`, `/velopack/...`, `/update/.../RELEASES`, `/download`). Off by default. Over the limit: `429` with `Retry-After`; if Redis fails, requests pass.
 
+### Fixed
+
+- `POST /signup` with an empty username or password returns `400`; it used to create the admin.
+- `POST /signup` with a password over 72 bytes returns `400`; it used to stop the API process.
+- `POST /signup` no longer returns the raw MongoDB error when the user cannot be saved; the cause is written to the log.
+
 ## v2.13.1
 
 ### Changes
