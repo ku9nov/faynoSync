@@ -5,6 +5,7 @@
 ### Changes
 
 - `GET /apps/latest` returns `404` instead of `500` for an unknown app or channel and for a `strict` private app without a valid credential.
+- `DELETE /apps/delete` returns `409` for versions with TUF-signed artifacts: unsign them first, as `/artifact/delete` already requires.
 
 ### Fixed
 

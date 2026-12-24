@@ -119,6 +119,27 @@ func parseVersionIDs(rawIDs []string) ([]primitive.ObjectID, string, error) {
 	return ids, "", nil
 }
 
+// Without the records, the TUF unsign can no longer find the targets to take out of the metadata.
+func respondOnSignedVersions(c *gin.Context, versions []*model.SpecificAppWithoutIDs) bool {
+	var signed []string
+	for _, version := range versions {
+		for _, artifact := range version.Artifacts {
+			if artifact.TufSigned {
+				signed = append(signed, version.Version)
+				break
+			}
+		}
+	}
+	if len(signed) == 0 {
+		return false
+	}
+	c.JSON(http.StatusConflict, gin.H{
+		"error":   db.ErrSignedArtifactDelete.Error(),
+		"details": "signed versions: " + strings.Join(signed, ", "),
+	})
+	return true
+}
+
 // respondOnMissingVersions answers a request that names at least one version the
 // owner cannot delete. Nothing is deleted in that case, not even the valid ids.
 func respondOnMissingVersions(
@@ -265,6 +286,10 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 	if err := utils.EnsureTeamUserAppAccess(ctx, appName, db); err != nil {
 		logrus.Error(err)
 		utils.RespondTeamAccessError(c, err)
+		return
+	}
+
+	if respondOnSignedVersions(c, versions) {
 		return
 	}
 

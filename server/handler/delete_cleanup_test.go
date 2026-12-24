@@ -354,6 +354,26 @@ func TestDeleteArtifact_SignedArtifactRefused(t *testing.T) {
 	assert.Empty(t, f.storage.deletedPaths())
 }
 
+// To verify: In DeleteSpecificVersionOfApp drop the respondOnSignedVersions call; both cases fail (200).
+func TestDeleteVersion_SignedArtifactRefused(t *testing.T) {
+	f := newCleanupFixture(t)
+	unsigned := f.upload(t, "1.0.0", "windows", "manual", testFile{"MyApp.exe", "exe"})
+	signed := f.upload(t, "1.0.1", "windows", "manual", testFile{"MyApp.exe", "exe"})
+	f.upload(t, "1.0.1", "linux", "manual", testFile{"MyApp.deb", "deb"})
+	_, err := f.db.Collection("apps").UpdateOne(context.Background(), bson.M{"_id": signed}, bson.M{"$set": bson.M{"artifacts.1.tuf_signed": true}})
+	require.NoError(t, err)
+	for name, ids := range map[string][]primitive.ObjectID{"one version": {signed}, "together with an unsigned one": {unsigned, signed}} {
+		t.Run(name, func(t *testing.T) {
+			w := f.deleteVersion(f.ctx, ids...)
+			require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+			assert.JSONEq(t, `{"error":"the artifact is signed with TUF; unsign it before deleting it","details":"signed versions: 1.0.1"}`, w.Body.String())
+			assert.Len(t, storedArtifactLinks(t, f.handlerFixture, unsigned), 1)
+			assert.Len(t, storedArtifactLinks(t, f.handlerFixture, signed), 2)
+			assert.Empty(t, f.storage.deletedPaths())
+		})
+	}
+}
+
 // The body used to be two JSON objects in a row.
 // To verify: In utils.extractParamsFromPost write the 400 with c.JSON too; both handlers fail to decode.
 func TestMissingData_AnswersOneError(t *testing.T) {

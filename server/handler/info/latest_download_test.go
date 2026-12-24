@@ -3,11 +3,13 @@ package info
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	db "faynoSync/mongod"
+	"faynoSync/server/model"
 
 	"github.com/gin-gonic/gin"
 	"go.mongodb.org/mongo-driver/bson"
@@ -216,5 +218,28 @@ func TestFetchLatestVersionOfApp_UnknownAppOrChannelIs404(t *testing.T) {
 				t.Errorf("body = %s, want %s", w.Body.String(), want)
 			}
 		})
+	}
+}
+
+type failingLatestRepository struct{ db.AppRepository }
+
+func (failingLatestRepository) FetchLatestVersionOfApp(_, _, _, _, _ string, _ context.Context, _ string) ([]model.LatestDownload, error) {
+	return nil, errors.New("server selection error: mongo.internal:27017")
+}
+
+// To verify: In FetchLatestVersionOfApp answer 500 with err.Error(); test fails (the driver's text is in the body).
+func TestFetchLatestVersionOfApp_HidesDatabaseError(t *testing.T) {
+	_, _, repo := ldSetup(t)
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	router.GET("/apps/latest", func(c *gin.Context) { FetchLatestVersionOfApp(c, failingLatestRepository{repo}, nil, false) })
+
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/apps/latest?app_name="+ldApp+"&channel=stable&owner="+ldOwner, nil))
+	if w.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want 500", w.Code)
+	}
+	if want := `{"error":"failed to fetch latest version"}`; w.Body.String() != want {
+		t.Errorf("body = %s, want %s", w.Body.String(), want)
 	}
 }
