@@ -652,3 +652,42 @@ describe('RotateDelegatedKeys metadata and cleanup', () => {
     expect(callsTo('POST', '/tuf/v1/metadata/sign/delete')).toHaveLength(1);
   });
 });
+
+describe('a refused signature is an error, not a missing one', () => {
+  const forged =
+    'Failed to finalize metadata: refusing to use root v2: not a trusted successor of v1: root signatures missing or insufficient: new root not signed by trusted root: Verifying root failed, not enough signatures, got 0, want 1';
+  const snapshot =
+    'Failed to finalize metadata: refusing to re-sign snapshot: signature does not verify against root v1 or any earlier root: Verifying snapshot failed, not enough signatures, got 0, want 1';
+
+  it('RotateRootKeys', async () => {
+    signResponse({ error: forged }, 500);
+    const { user } = renderWithProviders(<RotateRootKeys {...props()} />);
+    await user.click(screen.getByRole('heading', { name: 'Rotate root keys' }));
+    await paste(user, screen.getByPlaceholderText(/Paste signature JSON here/), '{"keyid":"a","sig":"s"}');
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
+    expect(await screen.findByText('Error submitting signature')).toBeInTheDocument();
+    expect(screen.getAllByText(forged).length).toBeGreaterThan(0);
+    expect(screen.getByText('Please check the error message above and try again.')).toBeInTheDocument();
+    expect(screen.queryByText('Threshold not reached')).not.toBeInTheDocument();
+  });
+
+  it('RotateRoleKeys', async () => {
+    signResponse({ error: forged }, 500);
+    const { user } = renderWithProviders(<RotateRoleKeys {...props()} onUpdateMetadata={vi.fn()} />);
+    await user.click(screen.getByRole('heading', { name: 'Rotate top-level role keys' }));
+    await paste(user, screen.getByPlaceholderText(/Paste signature JSON here/), '{"keyid":"a","sig":"s"}');
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
+    expect((await screen.findAllByText(forged)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Threshold not met')).not.toBeInTheDocument();
+  });
+
+  it('RotateDelegatedKeys', async () => {
+    signResponse({ error: snapshot }, 500);
+    const { user } = renderWithProviders(<RotateDelegatedKeys {...props()} />);
+    await user.click(screen.getByRole('heading', { name: 'Rotate delegated role keys' }));
+    await paste(user, screen.getByPlaceholderText(/Paste sign payload JSON/), '{"role":"targets"}');
+    await user.click(screen.getByRole('button', { name: /Submit sign payload/ }));
+    expect((await screen.findAllByText(snapshot)).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Threshold not reached yet.')).not.toBeInTheDocument();
+  });
+});

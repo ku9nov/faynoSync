@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import axiosInstance, { type ApiError } from '@/config/axios';
 import { useToast } from '@/hooks/useToast';
 import { deleteSigningMetadata } from '@/components/settings/tuf/deleteSigningMetadata';
+import { isThresholdNotMetError } from '@/components/settings/tuf/utils';
 import type { TufMetadata, TufMetadataEnvelope } from '@/components/settings/tuf/types';
 import { BTN_GHOST, BTN_PRIMARY, FIELD_INPUT } from '@/components/common/ui';
 
@@ -11,15 +12,6 @@ interface RotateDelegatedKeysProps {
   onSaveToHistory: (entry: Omit<import('@/components/settings/tuf/types').TufHistoryEntry, 'id'>) => void;
   onCheckTufTasks: (taskId?: string) => void;
 }
-
-const isThresholdNotMetError = (message: string): boolean => {
-  const normalized = message.toLowerCase();
-  return (
-    normalized.includes('threshold not reached') ||
-    normalized.includes('not enough signatures') ||
-    normalized.includes('progress:')
-  );
-};
 
 const normalizeTrustedTargetsMetadata = (value: unknown): TufMetadata | null => {
   if (!value) {

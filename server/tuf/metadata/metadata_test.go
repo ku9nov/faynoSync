@@ -1736,7 +1736,7 @@ func TestPostMetadataSign_RootBootstrapSigning_ThresholdNotReached_ReturnsBadReq
 }
 
 // To verify: In PostMetadataSign re-introduce self-validation fallback when trusted root is unavailable; test will fail (must reject root rotation).
-func TestPostMetadataSign_RootRotation_TrustedRootUnavailable_ReturnsBadRequest(t *testing.T) {
+func TestPostMetadataSign_RootRotation_TrustedRootUnavailable_HidesError(t *testing.T) {
 	rootJSON, keyID := makeValidRootJSONForSign(t)
 	payload := models.MetadataSignPostPayload{Role: "root", Signature: models.Signature{KeyID: keyID, Sig: hex.EncodeToString(make([]byte, 32))}}
 	c, w := makePostMetadataSignContext("admin", "myapp", payload)
@@ -1764,11 +1764,8 @@ func TestPostMetadataSign_RootRotation_TrustedRootUnavailable_ReturnsBadRequest(
 
 	PostMetadataSign(c, client)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	var body map[string]interface{}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Equal(t, "Signature Failed", body["message"])
-	assert.Contains(t, body["error"], "trusted root is required for root rotation")
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"message":"Signature Failed","error":"Failed to load trusted metadata"}`, w.Body.String())
 }
 
 // To verify: In PostMetadataSign change error response when finalize fails; test will fail (wrong status).
@@ -1908,7 +1905,7 @@ func TestPostMetadataSign_Targets_LoadFromFileFails_ReturnsBadRequest(t *testing
 }
 
 // To verify: In PostMetadataSign remove trusted-root key authorization for targets signatures; test will fail (must reject unauthorized signature flow).
-func TestPostMetadataSign_Targets_WithoutTrustedRoot_RejectsSignature(t *testing.T) {
+func TestPostMetadataSign_Targets_TrustedRootUnavailable_RejectsSignature(t *testing.T) {
 	targetsJSON := makeValidTargetsJSONForSign(t)
 	payload := models.MetadataSignPostPayload{Role: "targets", Signature: models.Signature{KeyID: "k1", Sig: hex.EncodeToString(make([]byte, 32))}}
 	c, w := makePostMetadataSignContext("admin", "myapp", payload)
@@ -1926,11 +1923,8 @@ func TestPostMetadataSign_Targets_WithoutTrustedRoot_RejectsSignature(t *testing
 
 	PostMetadataSign(c, client)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	var body map[string]interface{}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Equal(t, "Signature Failed", body["message"])
-	assert.Contains(t, body["error"], "trusted root is required for signature authorization")
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"message":"Signature Failed","error":"Failed to load trusted metadata"}`, w.Body.String())
 }
 
 type uploadMockClient struct{}
@@ -2881,10 +2875,10 @@ func TestLoadTrustedTargetsFromS3_Success_WithMockedStorage(t *testing.T) {
 	assert.Equal(t, float64(2), result["signed"].(map[string]interface{})["version"])
 }
 
-// --- C-2 regression: PostMetadataSign targets path returns 400 on S3 error (not silent 200) ---
+// --- C-2 regression: PostMetadataSign targets path fails on S3 error (not silent 200) ---
 
-// To verify: (restore nested if-err==nil blocks); test will fail (200 instead of 400).
-func TestPostMetadataSign_Targets_S3UnavailableDuringVerification_ReturnsBadRequest(t *testing.T) {
+// To verify: (restore nested if-err==nil blocks); test will fail (200 instead of 500).
+func TestPostMetadataSign_Targets_S3UnavailableDuringVerification_HidesError(t *testing.T) {
 	// Build valid go-tuf targets JSON so FromFile succeeds inside the switch case.
 	targetsObj := tuf_metadata.Targets(time.Now().Add(365 * 24 * time.Hour))
 	targetsObj.Signed.Version = 2
@@ -2917,11 +2911,8 @@ func TestPostMetadataSign_Targets_S3UnavailableDuringVerification_ReturnsBadRequ
 
 	PostMetadataSign(c, client)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code, "S3 error during targets verification must return 400, not silent 200")
-	var body map[string]interface{}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Equal(t, "Signature Failed", body["message"])
-	assert.Contains(t, body["error"], "failed to find trusted targets metadata")
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"message":"Signature Failed","error":"Failed to load trusted metadata"}`, w.Body.String())
 }
 
 // mustBuildTargetsJSON serialises a go-tuf Targets metadata object to canonical JSON bytes.

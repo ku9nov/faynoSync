@@ -183,6 +183,20 @@ describe('RenewRoot', () => {
   });
 
   it.each([
+    ['forged root in storage', 500, 'Failed to finalize metadata: refusing to use root v2: not a trusted successor of v1: root signatures missing or insufficient: new root not signed by trusted root: Verifying root failed, not enough signatures, got 0, want 1'],
+    ['stored root not signed', 400, 'Invalid signature or threshold not reached: failed to load trusted root metadata: trusted root metadata signature verification failed: Verifying root failed, not enough signatures, got 0, want 1 Progress: 1/2 signatures collected. 1 more signature(s) required.'],
+  ])('shows a refusal as an error: %s', async (_, status, error) => {
+    server.use(route('post', '/tuf/v1/metadata/sign', () => HttpResponse.json({ error }, { status })));
+    const { user } = await renderRenew();
+    await typeJson(user, signatureBox(), '{"keyid":"k2","sig":"abc"}');
+    await user.click(screen.getByRole('button', { name: /Submit signature/ }));
+    expect(await screen.findByText('Error submitting signature')).toBeInTheDocument();
+    expect(screen.getAllByText(error).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Threshold not reached yet')).not.toBeInTheDocument();
+    expect(screen.queryByText(/signatures? submitted|more signatures? required/)).not.toBeInTheDocument();
+  });
+
+  it.each([
     [{ message: 'Metadata update finished' }, 200, 'Metadata update finished!'],
     [{ message: 'waiting for 1 more' }, 200, 'Metadata update in progress'],
     [{ error: 'threshold not reached' }, 400, 'Threshold not reached'],

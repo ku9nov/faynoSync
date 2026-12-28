@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useToast } from '@/hooks/useToast';
 import axiosInstance, { type ApiError } from '@/config/axios';
 import { deleteSigningMetadata } from '@/components/settings/tuf/deleteSigningMetadata';
+import { isThresholdNotMetError } from '@/components/settings/tuf/utils';
 import type { TufMetadata, TufMetadataEnvelope } from '@/components/settings/tuf/types';
 import { BTN_GHOST, BTN_PRIMARY, FIELD_INPUT } from '@/components/common/ui';
 
@@ -450,11 +451,7 @@ export const RotateRootKeys: React.FC<RotateRootKeysProps> = ({
         setSignatureProgress(null);
         toastSuccess('Metadata update finished! Root keys rotation completed successfully.');
         setSignaturePayload(''); // Clear input
-      } else if (
-        fullErrorMessage.includes('not enough signatures') || 
-        fullErrorMessage.includes('threshold not reached') ||
-        fullErrorMessage.includes('Progress:')
-      ) {
+      } else if (isThresholdNotMetError(fullErrorMessage)) {
         // Check if it's a threshold error (expected, continue submitting)
         // Also check for "Progress:" as it indicates threshold progress info
         console.log('Setting status to threshold');
@@ -473,9 +470,7 @@ export const RotateRootKeys: React.FC<RotateRootKeysProps> = ({
         setSignatureStatus('error');
         setSignatureErrorMessage(fullErrorMessage);
         
-        // Try to parse progress even for error status, in case it contains threshold info
-        const progress = parseSignatureProgress(fullErrorMessage);
-        setSignatureProgress(progress);
+        setSignatureProgress(null);
         
         toastError(fullErrorMessage);
       }
@@ -522,7 +517,7 @@ export const RotateRootKeys: React.FC<RotateRootKeysProps> = ({
       console.error('Failed to check metadata status:', error);
       const errorMessage = error.response?.data?.message || error.response?.data?.error || error.message || 'Failed to check metadata status';
       
-      if (errorMessage.includes('not enough signatures') || errorMessage.includes('threshold not reached')) {
+      if (isThresholdNotMetError(errorMessage)) {
         setMetadataStatusResult('threshold-not-met');
         toastError(`Threshold not reached: ${errorMessage}`);
       } else {
@@ -1158,7 +1153,7 @@ export const RotateRootKeys: React.FC<RotateRootKeysProps> = ({
                                   </div>
                                 )}
                               </div>
-                            ) : signatureErrorMessage && (signatureErrorMessage.includes('not enough signatures') || signatureErrorMessage.includes('threshold not reached')) && (
+                            ) : signatureErrorMessage && isThresholdNotMetError(signatureErrorMessage) && (
                               <div className="mt-3 p-3 border border-amber-500/45 bg-violet-950/40 rounded-lg">
                                 <p className="text-amber-300 text-sm font-semibold mb-2">Threshold not reached</p>
                                 <p className="text-theme-primary text-sm">
@@ -1169,7 +1164,7 @@ export const RotateRootKeys: React.FC<RotateRootKeysProps> = ({
                           </>
                         )}
                         <p className="text-theme-primary text-sm mt-3">
-                          {signatureProgress || (signatureErrorMessage && (signatureErrorMessage.includes('not enough signatures') || signatureErrorMessage.includes('threshold not reached')))
+                          {signatureProgress || isThresholdNotMetError(signatureErrorMessage)
                             ? 'Continue submitting more signatures. The input field has been cleared for the next signature.'
                             : 'Please check the error message above and try again.'}
                         </p>

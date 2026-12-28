@@ -47,3 +47,9 @@ export const getTaskStateColor = (state: TaskState) => {
       return 'text-white/60';
   }
 };
+
+// A refusal quotes the failed check of the stored file, so its text also says "not enough signatures".
+const REFUSAL = /refusing to |failed to finalize|trusted \S+ metadata (signature verification failed|is expired)/i;
+const THRESHOLD = /threshold not reached|not enough signatures|new root not signed by trusted root|progress:/i;
+
+export const isThresholdNotMetError = (message: string): boolean => !REFUSAL.test(message) && THRESHOLD.test(message);

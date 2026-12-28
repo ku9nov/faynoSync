@@ -13,6 +13,8 @@
 - `POST /signup` no longer returns the raw MongoDB error when the user cannot be saved; the cause is written to the log.
 - `500` responses for apps, channels, platforms, archs, uploads and TUF metadata no longer contain raw MongoDB, Redis or storage errors; the cause is written to the log. Messages such as `channel with this name already exists`, the reason TUF metadata was refused, and the status codes are unchanged.
 - `GET /checkVersion`, `POST /upload`, `/upload/init`, `/apps/update` and `/artifact/delete` return `500` with a fixed message when MongoDB fails while the request is checked; it used to be `400` with the raw MongoDB error. A malformed version or an unknown channel is still `400`.
+- `POST /tuf/v1/metadata/sign` returns `500` with a fixed message when the trusted metadata cannot be loaded; it used to be `400` with the storage error, and the dashboard showed it as missing signatures.
+- Dashboard: a signature refused because the TUF metadata in storage was changed (for example a forged `2.root.json`) is shown as an error with the reason; it used to be shown as missing signatures.
 - Renaming a channel, platform or arch to a name that is already taken returns `<type> with this name already exists`; it used to return the MongoDB duplicate key error.
 
 ## v2.13.1

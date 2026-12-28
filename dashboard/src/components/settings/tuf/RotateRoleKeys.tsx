@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import axiosInstance, { type ApiError } from '@/config/axios';
 import { useToast } from '@/hooks/useToast';
 import { deleteSigningMetadata } from '@/components/settings/tuf/deleteSigningMetadata';
+import { isThresholdNotMetError } from '@/components/settings/tuf/utils';
 import { MetadataUpdatePanel } from '@/components/settings/tuf/MetadataUpdatePanel';
 import { Dropdown } from '@/components/common/Dropdown';
 import type { TufMetadata, TufMetadataEnvelope } from '@/components/settings/tuf/types';
@@ -16,16 +17,6 @@ interface RotateRoleKeysProps {
 }
 
 type BuiltInRole = 'timestamp' | 'snapshot' | 'targets';
-
-const isThresholdNotMetError = (message: string): boolean => {
-  const normalized = message.toLowerCase();
-  return (
-    normalized.includes('threshold not reached') ||
-    normalized.includes('not enough signatures') ||
-    normalized.includes('new root not signed by trusted root') ||
-    normalized.includes('progress:')
-  );
-};
 
 const normalizeTrustedRootMetadata = (value: unknown): TufMetadata | null => {
   if (!value) {
@@ -361,7 +352,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
     } catch (e) {
       const error = e as ApiError;
       const errorMessage = error.response?.data?.message || error.response?.data?.error || error.message || 'Failed to check metadata status';
-      if (errorMessage.includes('not enough signatures') || errorMessage.includes('threshold not reached')) {
+      if (isThresholdNotMetError(errorMessage)) {
         setMetadataStatusResult('threshold-not-met');
       } else {
         setMetadataStatusResult('error');

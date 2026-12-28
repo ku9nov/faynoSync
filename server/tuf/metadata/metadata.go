@@ -1086,6 +1086,10 @@ func PostMetadataSign(c *gin.Context, redisClient *redis.Client) {
 
 	if !signatureExists {
 		if err := validateIncomingMetadataSignature(ctx, adminName, appName, metadataType, payload.Role, payload.Signature.KeyID, payload.Signature.Sig, signedData, isSigningState); err != nil {
+			if errors.Is(err, errTrustedUnavailable) {
+				respondTrustedUnavailable(c, err)
+				return
+			}
 			c.JSON(http.StatusBadRequest, gin.H{
 				"message": "Signature Failed",
 				"error":   fmt.Sprintf("Invalid signature or unauthorized key: %v", err),
@@ -1209,7 +1213,7 @@ func PostMetadataSign(c *gin.Context, redisClient *redis.Client) {
 				}
 			} else {
 				logrus.Warnf("Failed to load trusted root from S3: %v", err)
-				validationError = fmt.Errorf("trusted root is required for root rotation: %w", err)
+				validationError = trustedLoadError("trusted root is required for root rotation", err)
 				thresholdReached = false
 			}
 		}
@@ -1257,13 +1261,13 @@ func PostMetadataSign(c *gin.Context, redisClient *redis.Client) {
 
 		_, targetsFilename, err := tuf_storage.FindLatestMetadataVersion(ctx, adminName, appName, "targets")
 		if err != nil {
-			validationError = fmt.Errorf("failed to find trusted targets metadata: %w", err)
+			validationError = trustedLoadError("failed to find trusted targets metadata", err)
 			thresholdReached = false
 			break
 		}
 		targetsPath := filepath.Join(tmpDir, targetsFilename)
 		if err := tuf_storage.DownloadMetadataFromS3(ctx, adminName, appName, targetsFilename, targetsPath); err != nil {
-			validationError = fmt.Errorf("failed to download trusted targets metadata: %w", err)
+			validationError = trustedLoadError("failed to download trusted targets metadata", err)
 			thresholdReached = false
 			break
 		}
@@ -1271,7 +1275,7 @@ func PostMetadataSign(c *gin.Context, redisClient *redis.Client) {
 		trustedRepo := repository.New()
 		trustedRepo.SetTargets("targets", trustedTargets)
 		if _, err := trustedRepo.Targets("targets").FromFile(targetsPath); err != nil {
-			validationError = fmt.Errorf("failed to load trusted targets metadata: %w", err)
+			validationError = trustedLoadError("failed to load trusted targets metadata", err)
 			thresholdReached = false
 			break
 		}
@@ -1285,7 +1289,7 @@ func PostMetadataSign(c *gin.Context, redisClient *redis.Client) {
 
 			trustedRootMeta, loadErr := loadTrustedRootMetadataFromS3(ctx, adminName, appName)
 			if loadErr != nil {
-				validationError = fmt.Errorf("failed to load trusted root metadata: %w", loadErr)
+				validationError = trustedLoadError("failed to load trusted root metadata", loadErr)
 				thresholdReached = false
 				break
 			}
@@ -1305,7 +1309,7 @@ func PostMetadataSign(c *gin.Context, redisClient *redis.Client) {
 			// stays verifiable from root, preserving rollback protection.
 			trustedRoleVersion, loadErr := trustedDelegatedVersionFromSnapshot(ctx, adminName, appName, payload.Role)
 			if loadErr != nil {
-				validationError = fmt.Errorf("failed to load trusted snapshot for delegated role %s: %w", payload.Role, loadErr)
+				validationError = trustedLoadError("failed to load trusted snapshot for delegated role "+payload.Role, loadErr)
 				thresholdReached = false
 				break
 			}
@@ -1317,7 +1321,7 @@ func PostMetadataSign(c *gin.Context, redisClient *redis.Client) {
 
 			trustedRootMeta, loadErr := loadTrustedRootMetadataFromS3(ctx, adminName, appName)
 			if loadErr != nil {
-				validationError = fmt.Errorf("failed to load trusted root metadata: %w", loadErr)
+				validationError = trustedLoadError("failed to load trusted root metadata", loadErr)
 				thresholdReached = false
 				break
 			}
@@ -1446,6 +1450,10 @@ func PostMetadataSign(c *gin.Context, redisClient *redis.Client) {
 		}(),
 	}
 
+	if errors.Is(validationError, errTrustedUnavailable) {
+		respondTrustedUnavailable(c, validationError)
+		return
+	}
 	if validationError != nil && !thresholdReached {
 		// Build detailed error message with progress information
 		errorMsg := fmt.Sprintf("Invalid signature or threshold not reached: %v", validationError)

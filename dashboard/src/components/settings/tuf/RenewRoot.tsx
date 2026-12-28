@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useToast } from '@/hooks/useToast';
 import axiosInstance, { type ApiError } from '@/config/axios';
 import { deleteSigningMetadata } from '@/components/settings/tuf/deleteSigningMetadata';
+import { isThresholdNotMetError } from '@/components/settings/tuf/utils';
 import { TufHistoryEntry, TufMetadata, TufMetadataEnvelope } from '@/components/settings/tuf/types';
 import { BTN_GHOST, BTN_PRIMARY, FIELD_INPUT } from '@/components/common/ui';
 
@@ -410,11 +411,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
         setSignatureProgress(null);
         toastSuccess('Metadata update finished! The renewed root is live.');
         setSignaturePayload('');
-      } else if (
-        fullErrorMessage.includes('not enough signatures') ||
-        fullErrorMessage.includes('threshold not reached') ||
-        fullErrorMessage.includes('Progress:')
-      ) {
+      } else if (isThresholdNotMetError(fullErrorMessage)) {
         setSignatureStatus('threshold');
         setSignatureErrorMessage(fullErrorMessage);
         setSignatureProgress(parseSignatureProgress(fullErrorMessage));
@@ -423,7 +420,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
       } else {
         setSignatureStatus('error');
         setSignatureErrorMessage(fullErrorMessage);
-        setSignatureProgress(parseSignatureProgress(fullErrorMessage));
+        setSignatureProgress(null);
         toastError(fullErrorMessage);
       }
     } finally {
@@ -467,7 +464,7 @@ export const RenewRoot: React.FC<RenewRootProps> = ({
       console.error('Failed to check metadata status:', error);
       const errorMessage = error.response?.data?.message || error.response?.data?.error || error.message || 'Failed to check metadata status';
 
-      if (errorMessage.includes('not enough signatures') || errorMessage.includes('threshold not reached')) {
+      if (isThresholdNotMetError(errorMessage)) {
         setMetadataStatusResult('threshold-not-met');
         toastError(`Threshold not reached: ${errorMessage}`);
       } else {
