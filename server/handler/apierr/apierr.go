@@ -42,3 +42,12 @@ func ClientMessage(err error, fallback string) string {
 		return fallback
 	}
 }
+
+// RespondInvalidParams answers 400 with the reason the parameters were rejected, and 500 if they could not be checked.
+func RespondInvalidParams(c *gin.Context, err error) {
+	if errors.Is(err, utils.ErrParamCheckFailed) {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check parameters"})
+		return
+	}
+	c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+}

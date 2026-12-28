@@ -358,7 +358,7 @@ func (c *appRepository) CheckLatestVersion(appName, currentVersion, channelName,
 
 		requestedVersion, err := version.NewVersion(currentVersion)
 		if err != nil {
-			return CheckResult{Found: false, Artifacts: []Artifact{}}, err
+			return CheckResult{Found: false, Artifacts: []Artifact{}}, clientErrorf("%v", err)
 		}
 
 		// Check for required migration steps

@@ -2,6 +2,7 @@ package create
 
 import (
 	"errors"
+	"faynoSync/server/handler/apierr"
 	"faynoSync/server/utils"
 	"faynoSync/server/utils/updaters"
 	"net/http"
@@ -40,7 +41,7 @@ func ResolveUploadRequest(c *gin.Context, database *mongo.Database) (UploadReque
 
 	ctxQueryMap, err := utils.ValidateParams(c, database, owner)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apierr.RespondInvalidParams(c, err)
 		return UploadRequest{}, false
 	}
 

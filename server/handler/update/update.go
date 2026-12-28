@@ -268,7 +268,7 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 
 	ctxQueryMap, err := utils.ValidateUpdateParams(c, db, s3Owner)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apierr.RespondInvalidParams(c, err)
 		return
 	}
 	// Add intermediate field to ctxQueryMap if it exists in the request

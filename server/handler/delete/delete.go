@@ -386,7 +386,7 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 
 	ctxQueryMap, err := utils.ValidateUpdateParams(c, db, owner)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apierr.RespondInvalidParams(c, err)
 		return
 	}
 

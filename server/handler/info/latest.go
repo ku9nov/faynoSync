@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	db "faynoSync/mongod"
+	"faynoSync/server/handler/apierr"
 	"faynoSync/server/utils"
 	"faynoSync/server/utils/updaters"
 	"fmt"
@@ -228,7 +229,7 @@ func FindLatestVersion(c *gin.Context, repository db.AppRepository, db *mongo.Da
 	var httpStatus int
 	validatedParams, err := utils.ValidateParamsLatest(c, db)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apierr.RespondInvalidParams(c, err)
 		return
 	}
 	logrus.Debugf("Validated parameters: %+v", validatedParams)
@@ -290,7 +291,12 @@ func FindLatestVersion(c *gin.Context, repository db.AppRepository, db *mongo.Da
 	if err != nil {
 		logrus.Debugf("CheckResult: %+v", checkResult)
 		logrus.Error("Error in CheckLatestVersion: ", err)
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		message := apierr.ClientMessage(err, "")
+		if message == "" {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check latest version"})
+			return
+		}
+		c.JSON(http.StatusBadRequest, gin.H{"error": message})
 		return
 	}
 	// Log stats for the request
