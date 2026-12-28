@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useToast } from '@/hooks/useToast';
 import axiosInstance, { type ApiError } from '@/config/axios';
 import { deleteSigningMetadata } from '@/components/settings/tuf/deleteSigningMetadata';
@@ -74,6 +74,7 @@ export const RotateRootKeys: React.FC<RotateRootKeysProps> = ({
   const [showRootMetadataStep1, setShowRootMetadataStep1] = useState(false);
   const [showRootMetadataStep3, setShowRootMetadataStep3] = useState(false);
   const [loadingRootMetadata, setLoadingRootMetadata] = useState(false);
+  const rootAutoLoadTried = useRef(false);
   const [metadataPayload, setMetadataPayload] = useState<string>('');
   const [metadataPayloadError, setMetadataPayloadError] = useState<string>('');
   const [submittingMetadata, setSubmittingMetadata] = useState(false);
@@ -93,6 +94,7 @@ export const RotateRootKeys: React.FC<RotateRootKeysProps> = ({
   useEffect(() => {
     setRootMetadata(null);
     setRootMetadataAppName(null);
+    rootAutoLoadTried.current = false;
   }, [selectedApp]);
 
   const handleCopyRotateCommand = async () => {
@@ -154,7 +156,12 @@ export const RotateRootKeys: React.FC<RotateRootKeysProps> = ({
   };
 
   useEffect(() => {
-    if (!showRotateKeys || !selectedApp || !isBootstrapSuccess || loadingRootMetadata) {
+    if (!showRotateKeys) {
+      rootAutoLoadTried.current = false;
+      return;
+    }
+
+    if (!selectedApp || !isBootstrapSuccess || loadingRootMetadata || rootAutoLoadTried.current) {
       return;
     }
 
@@ -162,8 +169,9 @@ export const RotateRootKeys: React.FC<RotateRootKeysProps> = ({
       return;
     }
 
+    rootAutoLoadTried.current = true;
     void fetchCurrentRootMetadata(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchCurrentRootMetadata is recreated every render; adding it would refetch in a loop after a failed load
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchCurrentRootMetadata is recreated every render
   }, [
     showRotateKeys,
     selectedApp,

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import axiosInstance, { type ApiError } from '@/config/axios';
 import { useToast } from '@/hooks/useToast';
 import { deleteSigningMetadata } from '@/components/settings/tuf/deleteSigningMetadata';
@@ -72,6 +72,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
   const [showRootMetadataStep1, setShowRootMetadataStep1] = useState(false);
   const [showRootMetadataStep4, setShowRootMetadataStep4] = useState(false);
   const [loadingRootMetadata, setLoadingRootMetadata] = useState(false);
+  const rootAutoLoadTried = useRef(false);
 
   const [metadataPayload, setMetadataPayload] = useState('');
   const [metadataPayloadError, setMetadataPayloadError] = useState('');
@@ -103,6 +104,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
   useEffect(() => {
     setRootMetadata(null);
     setRootMetadataAppName(null);
+    rootAutoLoadTried.current = false;
   }, [selectedApp]);
 
 
@@ -145,14 +147,20 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
   };
 
   useEffect(() => {
-    if (!showRotateRoleKeys || !selectedApp || !isBootstrapSuccess || loadingRootMetadata) {
+    if (!showRotateRoleKeys) {
+      rootAutoLoadTried.current = false;
+      return;
+    }
+
+    if (!selectedApp || !isBootstrapSuccess || loadingRootMetadata || rootAutoLoadTried.current) {
       return;
     }
     if (rootMetadata && rootMetadataAppName === selectedApp) {
       return;
     }
+    rootAutoLoadTried.current = true;
     void fetchCurrentRootMetadata(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchCurrentRootMetadata is recreated every render; adding it would refetch in a loop after a failed load
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchCurrentRootMetadata is recreated every render
   }, [
     showRotateRoleKeys,
     selectedApp,

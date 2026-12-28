@@ -15,6 +15,7 @@
 - `GET /checkVersion`, `POST /upload`, `/upload/init`, `/apps/update` and `/artifact/delete` return `500` with a fixed message when MongoDB fails while the request is checked; it used to be `400` with the raw MongoDB error. A malformed version or an unknown channel is still `400`.
 - `POST /tuf/v1/metadata/sign` returns `500` with a fixed message when the trusted metadata cannot be loaded; it used to be `400` with the storage error, and the dashboard showed it as missing signatures.
 - Dashboard: a signature refused because the TUF metadata in storage was changed (for example a forged `2.root.json`) is shown as an error with the reason; it used to be shown as missing signatures.
+- Dashboard: "Renew root", "Rotate root keys" and "Rotate top-level role keys" request the trusted root once when opened; after a failed load they used to repeat `GET /tuf/v1/metadata/root` without a pause.
 - Renaming a channel, platform or arch to a name that is already taken returns `<type> with this name already exists`; it used to return the MongoDB duplicate key error.
 
 ## v2.13.1
