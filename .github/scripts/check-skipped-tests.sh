@@ -9,17 +9,20 @@ allowed=(
   TestParseFeedRealFile
 )
 
-mapfile -t skipped < <(grep -oE -- '--- SKIP: [^ ]+' "$log" | awk '{print $3}' | sort -u)
+skipped=()
+while IFS= read -r test; do
+  skipped+=("$test")
+done < <(grep -oE -- '--- SKIP: [^ ]+' "$log" | awk '{print $3}' | sort -u)
 
 unexpected=()
-for test in "${skipped[@]}"; do
+for test in ${skipped[@]+"${skipped[@]}"}; do
   if [[ " ${allowed[*]} " != *" $test "* ]]; then
     unexpected+=("$test")
   fi
 done
 
 echo "Skipped tests: ${#skipped[@]}"
-for test in "${skipped[@]}"; do
+for test in ${skipped[@]+"${skipped[@]}"}; do
   echo "  $test"
 done
 

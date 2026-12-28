@@ -1,0 +1,51 @@
+version: "2"
+
+run:
+  allow-serial-runners: true
+
+linters:
+  enable:
+    - depguard
+    - forbidigo
+    - gocritic
+  settings:
+    depguard:
+      rules:
+        logging:
+          deny:
+            - pkg: log$
+              desc: use logrus
+            - pkg: log/slog$
+              desc: use logrus
+    forbidigo:
+      forbid:
+        - pattern: ^(fmt\.Print(f|ln)?|print|println)$
+          msg: use logrus
+    gocritic:
+      disable-all: true
+      enabled-checks:
+        - ruleguard
+      settings:
+        ruleguard:
+          failOn: all
+          rules: ${base-path}/tools/lint/rules.go
+  exclusions:
+    presets:
+      - std-error-handling
+    rules:
+      - path: _test\.go
+        linters:
+          - depguard
+          - errcheck
+          - forbidigo
+      - path: ^examples/
+        linters:
+          - depguard
+          - forbidigo
+      - path: ^tools/lint/
+        linters:
+          - unused
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

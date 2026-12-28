@@ -21,6 +21,7 @@ require (
 	github.com/ku9nov/faynosync-sdk-go v0.5.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/minio/minio-go/v7 v7.4.1
+	github.com/quasilyte/go-ruleguard/dsl v0.3.23
 	github.com/secure-systems-lab/go-securesystemslib v0.11.1
 	github.com/sigstore/sigstore v1.11.4
 	github.com/sirupsen/logrus v1.10.2
