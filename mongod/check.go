@@ -585,8 +585,11 @@ func (c *appRepository) FetchAppByID(appID primitive.ObjectID, ctx context.Conte
 func (c *appRepository) getMeta(ctx context.Context, metaCollection *mongo.Collection, key, value string, result interface{}, owner string) error {
 	filter := bson.D{{Key: key, Value: value}, {Key: "owner", Value: owner}}
 	err := metaCollection.FindOne(ctx, filter).Decode(result)
-	if err != nil {
+	if errors.Is(err, mongo.ErrNoDocuments) {
 		return clientErrorf("%s not found in apps_meta collection", key)
+	}
+	if err != nil {
+		return fmt.Errorf("find %s in apps_meta collection: %w", key, err)
 	}
 	return nil
 }

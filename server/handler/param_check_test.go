@@ -90,6 +90,23 @@ func TestCheckVersion_Errors(t *testing.T) {
 		assert.Equal(t, http.StatusOK, code)
 		assert.Contains(t, body, `"update_available":true`)
 	})
+	// To verify: In getMeta return clientErrorf for every error; test will fail (400).
+	t.Run("database error in the metadata lookup is hidden", func(t *testing.T) {
+		canceled, cancel := context.WithCancel(f.ctx)
+		cancel()
+		_, err := f.repo.CheckLatestVersion(f.app, "0.9.0", "stable", "linux", "x64", canceled, f.owner)
+		assert.ErrorIs(t, err, context.Canceled)
+		code, body := checkVersion(brokenLatest{f.repo, err}, "0.9.0")
+		assert.Equal(t, http.StatusInternalServerError, code)
+		assert.JSONEq(t, `{"error":"failed to check latest version"}`, body)
+	})
+	// To verify: In getMeta drop the ErrNoDocuments branch; test will fail (500).
+	t.Run("missing channel stays 400", func(t *testing.T) {
+		_, err := f.repo.CheckLatestVersion(f.app, "0.9.0", "nosuch", "linux", "x64", f.ctx, f.owner)
+		code, body := checkVersion(brokenLatest{f.repo, err}, "0.9.0")
+		assert.Equal(t, http.StatusBadRequest, code)
+		assert.JSONEq(t, `{"error":"channel_name not found in apps_meta collection"}`, body)
+	})
 	// To verify: In CheckLatestVersion build the "no matching documents" error with fmt.Errorf; test will fail (500).
 	t.Run("no published version stays 400", func(t *testing.T) {
 		_, err := f.db.Collection("apps").UpdateMany(f.ctx, bson.M{"owner": f.owner}, bson.M{"$set": bson.M{"published": false}})
