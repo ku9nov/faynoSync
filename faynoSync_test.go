@@ -198,7 +198,8 @@ func setup() {
 	redisConfig := redisdb.RedisConfig{
 		Addr:     viper.GetString("REDIS_HOST") + ":" + viper.GetString("REDIS_PORT"),
 		Password: viper.GetString("REDIS_PASSWORD"),
-		DB:       viper.GetInt("REDIS_DB"),
+		// teardown flushes this database, so it must not be the one the API uses.
+		DB: 15,
 	}
 	redisClient = redisdb.ConnectToRedis(redisConfig)
 	var webhooksCtx context.Context
