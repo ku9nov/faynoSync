@@ -111,6 +111,7 @@ func StartServer(config *viper.Viper) {
 	}
 
 	client, configDB := db.ConnectToDatabase(mongoUrl)
+	db.WarnPendingMigrations(client.Database(configDB.Database))
 
 	db := db.NewAppRepository(&configDB, client)
 

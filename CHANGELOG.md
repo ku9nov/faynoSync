@@ -5,6 +5,7 @@
 ### Changes
 
 - Added `RATE_LIMIT_PUBLIC_PER_IP_PER_MINUTE`: optional per-IP limit for public routes, off by default.
+- At startup the server logs a warning when database migrations are not applied and an error when a migration failed; it still starts.
 - `POST /signup` returns `400` for empty credentials and for passwords over 72 bytes.
 - When MongoDB, Redis or storage fails, most routes return `500` with a fixed message instead of the raw error; some used to return `400`.
 - Renaming a channel, platform or arch to a taken name returns `<type> with this name already exists`.
