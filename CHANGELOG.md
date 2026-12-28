@@ -1,22 +1,14 @@
 # Changelog
 
-## Unreleased
+## v2.14.0
 
-### Added
+### Changes
 
-- `RATE_LIMIT_PUBLIC_PER_IP_PER_MINUTE`: optional per-IP limit for each public route (`/checkVersion`, `/apps/latest`, `/telemetry/beacon`, `/velopack/...`, `/update/.../RELEASES`, `/download`). Off by default. Over the limit: `429` with `Retry-After`; if Redis fails, requests pass.
-
-### Fixed
-
-- `POST /signup` with an empty username or password returns `400`; it used to create the admin.
-- `POST /signup` with a password over 72 bytes returns `400`; it used to stop the API process.
-- `POST /signup` no longer returns the raw MongoDB error when the user cannot be saved; the cause is written to the log.
-- `500` responses for apps, channels, platforms, archs, uploads and TUF metadata no longer contain raw MongoDB, Redis or storage errors; the cause is written to the log. Messages such as `channel with this name already exists`, the reason TUF metadata was refused, and the status codes are unchanged.
-- `GET /checkVersion`, `POST /upload`, `/upload/init`, `/apps/update` and `/artifact/delete` return `500` with a fixed message when MongoDB fails while the request is checked; it used to be `400` with the raw MongoDB error. A malformed version or an unknown channel is still `400`.
-- `POST /tuf/v1/metadata/sign` returns `500` with a fixed message when the trusted metadata cannot be loaded; it used to be `400` with the storage error, and the dashboard showed it as missing signatures.
-- Dashboard: a signature refused because the TUF metadata in storage was changed (for example a forged `2.root.json`) is shown as an error with the reason; it used to be shown as missing signatures.
-- Dashboard: "Renew root", "Rotate root keys" and "Rotate top-level role keys" request the trusted root once when opened; after a failed load they used to repeat `GET /tuf/v1/metadata/root` without a pause.
-- Renaming a channel, platform or arch to a name that is already taken returns `<type> with this name already exists`; it used to return the MongoDB duplicate key error.
+- Added `RATE_LIMIT_PUBLIC_PER_IP_PER_MINUTE`: optional per-IP limit for public routes, off by default.
+- `POST /signup` returns `400` for empty credentials and for passwords over 72 bytes.
+- When MongoDB, Redis or storage fails, most routes return `500` with a fixed message instead of the raw error; some used to return `400`.
+- Renaming a channel, platform or arch to a taken name returns `<type> with this name already exists`.
+- Dashboard: fixed repeated root metadata requests and refused TUF signatures shown as missing; updated `axios` to 1.22.0 (GHSA-26pv-57r2-4g6r).
 
 ## v2.13.1
 
