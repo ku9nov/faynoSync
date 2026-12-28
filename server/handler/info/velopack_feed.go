@@ -84,7 +84,11 @@ func FindVelopackFeed(c *gin.Context, repository db.AppRepository, database *mon
 			intermediate, err := repository.RequiredIntermediateStep(c.Request.Context(), owner, app, channel, platform, arch, localVersion, latest)
 			if err != nil {
 				logrus.Warnf("velopack intermediate lookup failed for %s/%s/%s/%s/%s: %v", owner, app, platform, arch, channel, err)
-			} else if intermediate != "" {
+				// An uncapped feed would take the client past the required version.
+				c.Data(http.StatusOK, velopackFeedContentType, emptyVelopackFeed)
+				return
+			}
+			if intermediate != "" {
 				logrus.Debugf("velopack capping feed at intermediate version %s for localVersion %s", intermediate, localVersion)
 				releases = velopack.CapAtVersion(releases, intermediate, velopack.CompareVersions)
 			}

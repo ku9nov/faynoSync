@@ -124,8 +124,11 @@ func (c *appRepository) GetAppByName(appName string, ctx context.Context, page, 
 				"channel_name": value,
 				"owner":        pipelineOwner,
 			}).Decode(&channelMeta)
-			if err != nil {
+			if errors.Is(err, mongo.ErrNoDocuments) {
 				return nil, clientErrorf("channel not found in apps_meta collection")
+			}
+			if err != nil {
+				return nil, fmt.Errorf("find channel in apps_meta collection: %w", err)
 			}
 			matchStage["channel_id"] = channelMeta.ID
 		case "published", "critical":
@@ -143,8 +146,11 @@ func (c *appRepository) GetAppByName(appName string, ctx context.Context, page, 
 				metaKey: value,
 				"owner": pipelineOwner,
 			}).Decode(&meta)
-			if err != nil {
+			if errors.Is(err, mongo.ErrNoDocuments) {
 				return nil, clientErrorf("%s not found in apps_meta collection", key)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("find %s in apps_meta collection: %w", key, err)
 			}
 
 			// Add the filter to the artifacts array
@@ -251,6 +257,9 @@ func (c *appRepository) CheckRequiredMigrationStep(ctx context.Context, collecti
 		if stepVer.GreaterThan(currentVer) && !stepVer.GreaterThan(latestVer) {
 			requiredSteps = append(requiredSteps, v.Version)
 		}
+	}
+	if err := cursor.Err(); err != nil {
+		return "", err
 	}
 
 	if len(requiredSteps) > 0 {
@@ -365,6 +374,7 @@ func (c *appRepository) CheckLatestVersion(appName, currentVersion, channelName,
 		requiredIntermediate, err := c.CheckRequiredMigrationStep(ctx, collection, appMeta.ID, currentVersion, latestApp.Version, channelMeta.ID, platformMeta.ID, archMeta.ID)
 		if err != nil {
 			logrus.Errorf("Error checking required migration steps: %v", err)
+			return CheckResult{Found: false, Artifacts: []Artifact{}}, err
 		}
 
 		var artifacts []Artifact
@@ -379,39 +389,40 @@ func (c *appRepository) CheckLatestVersion(appName, currentVersion, channelName,
 				"version":   requiredIntermediate,
 				"published": true,
 			}).Decode(&requiredApp)
-
-			if err == nil {
-				// Convert requiredApp.Changelog to []Changelog
-				changelog = make([]Changelog, len(requiredApp.Changelog))
-				for i, entry := range requiredApp.Changelog {
-					changelog[i] = Changelog{
-						Changes: entry.Changes,
-					}
-				}
-				// Get artifacts for required version, filtered by platform and arch
-				for _, artifact := range requiredApp.Artifacts {
-					if artifact.Platform == platformMeta.ID && artifact.Arch == archMeta.ID {
-						artifacts = append(artifacts, Artifact{
-							Link:      artifact.Link,
-							Package:   artifact.Package,
-							Signature: artifact.Signature,
-						})
-					}
-				}
-				return CheckResult{
-					Found:                  true,
-					CdnEdge:                appMeta.CdnEdge,
-					Artifacts:              artifacts,
-					Changelog:              changelog,
-					Critical:               requiredApp.Critical,
-					IsRequiredIntermediate: true,
-					RolloutPercent:         rolloutPercentOf(requiredApp.RolloutPercent),
-					RolloutSeed:            requiredApp.RolloutSeed,
-				}, nil
+			if err != nil {
+				return CheckResult{Found: false, Artifacts: []Artifact{}}, fmt.Errorf("find required intermediate version %s: %w", requiredIntermediate, err)
 			}
+
+			// Convert requiredApp.Changelog to []Changelog
+			changelog = make([]Changelog, len(requiredApp.Changelog))
+			for i, entry := range requiredApp.Changelog {
+				changelog[i] = Changelog{
+					Changes: entry.Changes,
+				}
+			}
+			// Get artifacts for required version, filtered by platform and arch
+			for _, artifact := range requiredApp.Artifacts {
+				if artifact.Platform == platformMeta.ID && artifact.Arch == archMeta.ID {
+					artifacts = append(artifacts, Artifact{
+						Link:      artifact.Link,
+						Package:   artifact.Package,
+						Signature: artifact.Signature,
+					})
+				}
+			}
+			return CheckResult{
+				Found:                  true,
+				CdnEdge:                appMeta.CdnEdge,
+				Artifacts:              artifacts,
+				Changelog:              changelog,
+				Critical:               requiredApp.Critical,
+				IsRequiredIntermediate: true,
+				RolloutPercent:         rolloutPercentOf(requiredApp.RolloutPercent),
+				RolloutSeed:            requiredApp.RolloutSeed,
+			}, nil
 		}
 
-		// If no required step or error getting required step details, proceed with normal flow
+		// If no required step, proceed with normal flow
 		// Convert latestApp.Changelog to []Changelog
 		changelog = make([]Changelog, len(latestApp.Changelog))
 		for i, entry := range latestApp.Changelog {

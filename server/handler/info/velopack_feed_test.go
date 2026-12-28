@@ -2,6 +2,7 @@ package info
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,6 +45,11 @@ func testMongoURL(t *testing.T) string {
 
 func vfSetup(t *testing.T) *gin.Engine {
 	t.Helper()
+	return vfRouter(vfRepository(t))
+}
+
+func vfRepository(t *testing.T) (db.AppRepository, *mongo.Database) {
+	t.Helper()
 	ctx := context.Background()
 	client, conn := db.ConnectToDatabase(testMongoURL(t))
 	t.Cleanup(func() { client.Disconnect(ctx) })
@@ -53,7 +59,10 @@ func vfSetup(t *testing.T) *gin.Engine {
 	t.Cleanup(func() { database.Drop(ctx) })
 	vfSeed(t, ctx, database)
 
-	repo := db.NewAppRepository(&conn, client)
+	return db.NewAppRepository(&conn, client), database
+}
+
+func vfRouter(repo db.AppRepository, database *mongo.Database) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.GET("/velopack/:owner/:app/:platform/:arch/*feed", func(c *gin.Context) {
@@ -166,5 +175,27 @@ func TestFindVelopackFeedPrivateGate(t *testing.T) {
 				t.Fatalf("package must look like an unknown app: got %d %s", pkg.Code, pkg.Body.String())
 			}
 		})
+	}
+}
+
+type vfBrokenIntermediate struct{ db.AppRepository }
+
+func (vfBrokenIntermediate) RequiredIntermediateStep(context.Context, string, string, string, string, string, string, string) (string, error) {
+	return "", errors.New("connection reset")
+}
+
+// To verify: In FindVelopackFeed serve the whole feed after a failed intermediate lookup; test will fail (1.0.0 listed).
+func TestFindVelopackFeed_IntermediateLookupFails_EmptyFeed(t *testing.T) {
+	repo, database := vfRepository(t)
+	const feed, file = "releases.stable.json?localVersion=0.9.0", "vfpublic-1.0.0-full.nupkg"
+
+	healthy := vfGet(vfRouter(repo, database), "vfpublic", feed, nil)
+	if healthy.Code != http.StatusOK || !strings.Contains(healthy.Body.String(), file) {
+		t.Fatalf("healthy database: want %s listed, got %d %s", file, healthy.Code, healthy.Body.String())
+	}
+
+	broken := vfGet(vfRouter(vfBrokenIntermediate{repo}, database), "vfpublic", feed, nil)
+	if broken.Code != http.StatusOK || broken.Body.String() != string(emptyVelopackFeed) {
+		t.Fatalf("want an empty feed, got %d %s", broken.Code, broken.Body.String())
 	}
 }

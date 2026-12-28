@@ -367,6 +367,9 @@ func (c *appRepository) DeleteDocument(collectionName string, id primitive.Objec
 	if err == nil {
 		return 0, clientErrorf("you can't delete this item because it is related to other items")
 	}
+	if !errors.Is(err, mongo.ErrNoDocuments) {
+		return 0, fmt.Errorf("find items related to %s %s: %w", keyType, id.Hex(), err)
+	}
 
 	deleteResult, err := collection.DeleteOne(ctx, filter)
 	if err != nil {
