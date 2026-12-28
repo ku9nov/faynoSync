@@ -164,7 +164,7 @@ func WarnPendingMigrations(database *mongo.Database) {
 
 	switch {
 	case applied.Dirty:
-		logrus.Errorf("Database migration %d is dirty: it failed or is still running. If it failed, fix the cause, set the last applied version and dirty: false in the %s collection, then run: faynoSync migrate up",
+		logrus.Errorf("Database migration %d is dirty: it failed or is still running. If it failed, fix the cause, undo the changes it already made, set the last applied version and dirty: false in the %s collection, then run: faynoSync migrate up",
 			applied.Version, mongodb.DefaultMigrationsCollection)
 	case applied.Version <= 0:
 		logrus.Warn("No database migrations are applied. Run: faynoSync migrate up")

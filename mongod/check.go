@@ -439,9 +439,11 @@ func (c *appRepository) CheckLatestVersion(appName, currentVersion, channelName,
 			return CheckResult{Found: true, CdnEdge: appMeta.CdnEdge, Artifacts: artifacts, Changelog: changelog, Critical: latestApp.Critical, LatestVersion: latestApp.Version, RolloutPercent: rolloutPercentOf(latestApp.RolloutPercent), RolloutSeed: latestApp.RolloutSeed}, nil
 		}
 
-	} else {
-		return CheckResult{Found: false, Artifacts: []Artifact{}}, fmt.Errorf("no matching documents found for app_name: %s", appName)
 	}
+	if err := cursor.Err(); err != nil {
+		return CheckResult{Found: false, Artifacts: []Artifact{}}, err
+	}
+	return CheckResult{Found: false, Artifacts: []Artifact{}}, clientErrorf("no matching documents found for app_name: %s", appName)
 }
 
 // FetchLatestVersionOfApp returns, per (platform, arch), the newest fully rolled out

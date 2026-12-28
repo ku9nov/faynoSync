@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.mongodb.org/mongo-driver/bson"
 	"go.mongodb.org/mongo-driver/mongo"
 	"go.mongodb.org/mongo-driver/mongo/options"
 )
@@ -88,5 +89,13 @@ func TestCheckVersion_Errors(t *testing.T) {
 		code, body := checkVersion(f.repo, "0.9.0")
 		assert.Equal(t, http.StatusOK, code)
 		assert.Contains(t, body, `"update_available":true`)
+	})
+	// To verify: In CheckLatestVersion build the "no matching documents" error with fmt.Errorf; test will fail (500).
+	t.Run("no published version stays 400", func(t *testing.T) {
+		_, err := f.db.Collection("apps").UpdateMany(f.ctx, bson.M{"owner": f.owner}, bson.M{"$set": bson.M{"published": false}})
+		require.NoError(t, err)
+		code, body := checkVersion(f.repo, "0.9.0")
+		assert.Equal(t, http.StatusBadRequest, code)
+		assert.JSONEq(t, `{"error":"no matching documents found for app_name: `+f.app+`"}`, body)
 	})
 }

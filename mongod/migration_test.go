@@ -53,7 +53,7 @@ func TestWarnPendingMigrations(t *testing.T) {
 		{"never migrated", nil, logrus.WarnLevel, "No database migrations are applied. Run: faynoSync migrate up"},
 		{"rolled back", bson.M{"version": -1, "dirty": false}, logrus.WarnLevel, "No database migrations are applied. Run: faynoSync migrate up"},
 		{"behind", bson.M{"version": 20230307123500, "dirty": false}, logrus.WarnLevel, "applied 20230307123500, this build needs"},
-		{"dirty", bson.M{"version": latest, "dirty": true}, logrus.ErrorLevel, "is dirty"},
+		{"dirty", bson.M{"version": latest, "dirty": true}, logrus.ErrorLevel, "undo the changes it already made"},
 		{"up to date", bson.M{"version": latest, "dirty": false}, 0, ""},
 		{"newer than the build", bson.M{"version": latest + 1, "dirty": false}, 0, ""},
 	} {
