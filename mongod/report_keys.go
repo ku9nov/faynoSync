@@ -28,6 +28,19 @@ func accessDenied(format string, args ...interface{}) error {
 	return &AccessDeniedError{Message: fmt.Sprintf(format, args...)}
 }
 
+// ClientError marks an error whose text is written for the API client, so handlers may show it even in a 5xx response.
+type ClientError struct {
+	Message string
+}
+
+func (e *ClientError) Error() string {
+	return e.Message
+}
+
+func clientErrorf(format string, args ...interface{}) error {
+	return &ClientError{Message: fmt.Sprintf(format, args...)}
+}
+
 func (c *appRepository) resolveOwnerAndTeamUser(ctx context.Context, requester string) (string, *model.TeamUser, error) {
 	var teamUser model.TeamUser
 	err := c.callerTeamUser(ctx, &teamUser)
@@ -100,7 +113,7 @@ func (c *appRepository) CreateReportKey(appID primitive.ObjectID, requester stri
 		return "", err
 	}
 	if !app.Reports {
-		return "", errors.New("reports are disabled for this app")
+		return "", clientErrorf("reports are disabled for this app")
 	}
 
 	keyValue, err := utils.GenerateReportKey()
@@ -123,7 +136,7 @@ func (c *appRepository) CreateReportKey(appID primitive.ObjectID, requester stri
 		if mongoErr, ok := err.(mongo.WriteException); ok {
 			for _, writeErr := range mongoErr.WriteErrors {
 				if writeErr.Code == 11000 {
-					return "", errors.New("report key for this app already exists")
+					return "", clientErrorf("report key for this app already exists")
 				}
 			}
 		}

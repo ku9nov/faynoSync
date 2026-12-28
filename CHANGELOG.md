@@ -11,6 +11,9 @@
 - `POST /signup` with an empty username or password returns `400`; it used to create the admin.
 - `POST /signup` with a password over 72 bytes returns `400`; it used to stop the API process.
 - `POST /signup` no longer returns the raw MongoDB error when the user cannot be saved; the cause is written to the log.
+- `500` responses for apps, channels, platforms, archs, uploads and TUF metadata no longer contain raw MongoDB, Redis or storage errors; the cause is written to the log. Messages such as `channel with this name already exists`, the reason TUF metadata was refused, and the status codes are unchanged.
+- `GET /checkVersion`, `POST /upload`, `/upload/init`, `/apps/update` and `/artifact/delete` return `500` with a fixed message when MongoDB fails while the request is checked; it used to be `400` with the raw MongoDB error. A malformed version or an unknown channel is still `400`.
+- Renaming a channel, platform or arch to a name that is already taken returns `<type> with this name already exists`; it used to return the MongoDB duplicate key error.
 
 ## v2.13.1
 

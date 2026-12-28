@@ -542,7 +542,7 @@ func PostMetadataRotate(c *gin.Context, redisClient *redis.Client) {
 		logrus.Errorf("Failed to finalize root metadata update: %v", err)
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"message": "Metadata Update Failed",
-			"error":   fmt.Sprintf("Failed to finalize update: %v", err),
+			"error":   finalizeFailureMessage("Failed to finalize update", err),
 		})
 		return
 	}
@@ -1219,7 +1219,7 @@ func PostMetadataSign(c *gin.Context, redisClient *redis.Client) {
 			if err := finalizeRootMetadataUpdate(ctx, repo, adminName, appName, tmpDir, isSigningState, bootstrapValue, redisClient); err != nil {
 				logrus.Errorf("Failed to finalize root metadata: %v", err)
 				c.JSON(http.StatusInternalServerError, gin.H{
-					"error": fmt.Sprintf("Failed to finalize metadata: %v", err),
+					"error": finalizeFailureMessage("Failed to finalize metadata", err),
 				})
 				return
 			}
@@ -1344,7 +1344,7 @@ func PostMetadataSign(c *gin.Context, redisClient *redis.Client) {
 			if err := finalizeTargetsMetadataUpdate(ctx, repo, payload.Role, adminName, appName, tmpDir, redisClient); err != nil {
 				logrus.Errorf("Failed to finalize targets metadata: %v", err)
 				c.JSON(http.StatusInternalServerError, gin.H{
-					"error": fmt.Sprintf("Failed to finalize metadata: %v", err),
+					"error": finalizeFailureMessage("Failed to finalize metadata", err),
 				})
 				return
 			}

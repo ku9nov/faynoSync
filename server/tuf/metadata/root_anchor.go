@@ -86,7 +86,7 @@ func LoadAnchoredRoot(ctx context.Context, redisClient *redis.Client, adminName,
 		return nil, "", err
 	}
 	if anchoredVersion > int64(latestVersion) {
-		return nil, "", fmt.Errorf("refusing to use root: v%d is anchored but storage only has v%d", anchoredVersion, latestVersion)
+		return nil, "", refusef("refusing to use root: v%d is anchored but storage only has v%d", anchoredVersion, latestVersion)
 	}
 
 	var trusted *metadata.Metadata[metadata.RootType]
@@ -98,7 +98,7 @@ func LoadAnchoredRoot(ctx context.Context, redisClient *redis.Client, adminName,
 			return nil, "", err
 		}
 		if err := root.VerifyDelegate("root", root); err != nil {
-			return nil, "", fmt.Errorf("refusing to use root: v1 is not signed by its own root keys: %w", err)
+			return nil, "", refusef("refusing to use root: v1 is not signed by its own root keys: %w", err)
 		}
 		if err := anchorRootVersion(ctx, redisClient, adminName, appName, 1, data); err != nil {
 			return nil, "", err
@@ -117,7 +117,7 @@ func LoadAnchoredRoot(ctx context.Context, redisClient *redis.Client, adminName,
 			return nil, "", err
 		}
 		if err := verifyNewRootMetadata(trusted, next); err != nil {
-			return nil, "", fmt.Errorf("refusing to use root v%d: not a trusted successor of v%d: %w", version, trusted.Signed.Version, err)
+			return nil, "", refusef("refusing to use root v%d: not a trusted successor of v%d: %w", version, trusted.Signed.Version, err)
 		}
 		if err := anchorRootVersion(ctx, redisClient, adminName, appName, version, data); err != nil {
 			return nil, "", err
@@ -131,14 +131,14 @@ func LoadAnchoredRoot(ctx context.Context, redisClient *redis.Client, adminName,
 
 func loadAnchoredRootVersion(ctx context.Context, adminName, appName string, version int64, digest, tmpDir string) (*metadata.Metadata[metadata.RootType], string, error) {
 	if digest == "" {
-		return nil, "", fmt.Errorf("root v%d is not anchored", version)
+		return nil, "", refusef("root v%d is not anchored", version)
 	}
 	root, path, data, err := downloadRootVersion(ctx, adminName, appName, version, tmpDir)
 	if err != nil {
 		return nil, "", err
 	}
 	if rootDigest(data) != digest {
-		return nil, "", fmt.Errorf("refusing to use root v%d: stored file does not match the anchored digest", version)
+		return nil, "", refusef("refusing to use root v%d: stored file does not match the anchored digest", version)
 	}
 	return root, path, nil
 }
@@ -158,7 +158,7 @@ func downloadRootVersion(ctx context.Context, adminName, appName string, version
 		return nil, "", nil, fmt.Errorf("failed to load %s: %w", filename, err)
 	}
 	if root.Signed.Version != version {
-		return nil, "", nil, fmt.Errorf("%s declares version %d", filename, root.Signed.Version)
+		return nil, "", nil, refusef("%s declares version %d", filename, root.Signed.Version)
 	}
 	return root, path, data, nil
 }

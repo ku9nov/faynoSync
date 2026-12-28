@@ -23,7 +23,7 @@ func (c *appRepository) UpdateDocument(collectionName string, filter bson.D, upd
 	err := collection.FindOne(ctx, filter).Decode(&existingDoc)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
-			return false, fmt.Errorf("%s not found", keyType)
+			return false, clientErrorf("%s not found", keyType)
 		}
 		return false, err
 	}
@@ -45,7 +45,7 @@ func (c *appRepository) UpdateDocument(collectionName string, filter bson.D, upd
 	if err == nil {
 		// User is a team user, check if the document belongs to their admin
 		if docOwner != teamUser.Owner {
-			return false, fmt.Errorf("you don't have permission to update this %s", keyType)
+			return false, accessDenied("you don't have permission to update this %s", keyType)
 		}
 
 		// Check if the user has specific permissions for this resource type
@@ -71,7 +71,7 @@ func (c *appRepository) UpdateDocument(collectionName string, filter bson.D, upd
 				}
 
 				if !channelAllowed {
-					return false, fmt.Errorf("you don't have permission to update this channel as it's not in your allowed channels list")
+					return false, accessDenied("you don't have permission to update this channel as it's not in your allowed channels list")
 				}
 			}
 		case "platform":
@@ -94,7 +94,7 @@ func (c *appRepository) UpdateDocument(collectionName string, filter bson.D, upd
 				}
 
 				if !platformAllowed {
-					return false, fmt.Errorf("you don't have permission to update this platform as it's not in your allowed platforms list")
+					return false, accessDenied("you don't have permission to update this platform as it's not in your allowed platforms list")
 				}
 			}
 		case "arch":
@@ -117,7 +117,7 @@ func (c *appRepository) UpdateDocument(collectionName string, filter bson.D, upd
 				}
 
 				if !archAllowed {
-					return false, fmt.Errorf("you don't have permission to update this arch as it's not in your allowed archs list")
+					return false, accessDenied("you don't have permission to update this arch as it's not in your allowed archs list")
 				}
 			}
 		case "app":
@@ -140,18 +140,18 @@ func (c *appRepository) UpdateDocument(collectionName string, filter bson.D, upd
 				}
 
 				if !appAllowed {
-					return false, fmt.Errorf("you don't have permission to update this app as it's not in your allowed apps list")
+					return false, accessDenied("you don't have permission to update this app as it's not in your allowed apps list")
 				}
 			}
 		}
 
 		if !hasPermission {
-			return false, fmt.Errorf("you don't have permission to update this %s", keyType)
+			return false, accessDenied("you don't have permission to update this %s", keyType)
 		}
 	} else {
 		// User is not a team user, check if they own the document
 		if docOwner != owner {
-			return false, fmt.Errorf("you don't have permission to update this %s", keyType)
+			return false, accessDenied("you don't have permission to update this %s", keyType)
 		}
 	}
 
@@ -167,11 +167,14 @@ func (c *appRepository) UpdateDocument(collectionName string, filter bson.D, upd
 	updateResult, err := collection.UpdateOne(ctx, filter, update)
 	if err != nil {
 		logrus.Errorf("Error updating document: %v", err)
+		if mongo.IsDuplicateKeyError(err) {
+			return false, clientErrorf("%s with this name already exists", keyType)
+		}
 		return false, err
 	}
 
 	if updateResult.MatchedCount == 0 {
-		return false, fmt.Errorf("%s not found", keyType)
+		return false, clientErrorf("%s not found", keyType)
 	}
 
 	return true, nil
@@ -255,7 +258,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		// Check if the team user has permission to edit apps
 		if !teamUser.Permissions.Apps.Edit {
 			logrus.Debugf("Team user %s does not have permission to edit apps", teamUser.Username)
-			return VersionUpdate{}, errors.New("you don't have permission to edit apps")
+			return VersionUpdate{}, accessDenied("you don't have permission to edit apps")
 		}
 
 		// Set owner to the team user's admin for database operations
@@ -289,7 +292,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		}
 		if !hasAccess {
 			logrus.Debugf("Team user %s does not have access to app ID: %s", teamUser.Username, appID)
-			return VersionUpdate{}, errors.New("you don't have access to this app")
+			return VersionUpdate{}, accessDenied("you don't have access to this app")
 		}
 		logrus.Debugf("Team user has access to app ID: %s", appID)
 	}
@@ -384,7 +387,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		// channel is optional here; an omitted channel keeps the version's own, a different one is rejected.
 		if channelName, _ := ctxQuery["channel"].(string); channelName != "" && channelMeta.ID != appData.ChannelID {
 			logrus.Debugf("Channel ID mismatch: %s != %s", channelMeta.ID.Hex(), appData.ChannelID.Hex())
-			return VersionUpdate{}, errors.New("updating the channel is not allowed")
+			return VersionUpdate{}, clientErrorf("updating the channel is not allowed")
 		}
 
 		updateFields := bson.D{{Key: "updated_at", Value: time.Now()}}
@@ -510,7 +513,7 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 		).Decode(&before)
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			logrus.Debugf("Document %s was deleted before the update", objID.Hex())
-			return VersionUpdate{}, errors.New("app with this parameters doesn't exist")
+			return VersionUpdate{}, clientErrorf("app with this parameters doesn't exist")
 		}
 		if err != nil {
 			logrus.Debugf("Error updating document: %v", err)
@@ -534,6 +537,6 @@ func (c *appRepository) UpdateSpecificApp(objID primitive.ObjectID, owner string
 	} else {
 		logrus.Debugf("Document does not exist with app_id: %s, version: %s, owner: %s",
 			appMeta.ID.Hex(), ctxQuery["version"].(string), owner)
-		return VersionUpdate{}, errors.New("app with this parameters doesn't exist")
+		return VersionUpdate{}, clientErrorf("app with this parameters doesn't exist")
 	}
 }

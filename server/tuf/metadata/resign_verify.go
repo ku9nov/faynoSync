@@ -41,21 +41,21 @@ func VerifyForResign(ctx context.Context, redisClient *redis.Client, adminName, 
 
 	digests, _, err := anchoredRootDigests(ctx, redisClient, adminName, appName)
 	if err != nil {
-		return fmt.Errorf("refusing to re-sign %s: signature does not verify against root v%d: %w (root history unavailable: %v)", roleName, root.Signed.Version, currentErr, err)
+		return rewrapf(err, "refusing to re-sign %s: signature does not verify against root v%d: %w (root history unavailable: %v)", roleName, root.Signed.Version, currentErr, err)
 	}
 
 	newer := root
 	for version := root.Signed.Version - 1; version >= 1; version-- {
 		prev, _, err := loadAnchoredRootVersion(ctx, adminName, appName, version, digests[version], tmpDir)
 		if err != nil {
-			return fmt.Errorf("refusing to re-sign %s: signature does not verify against root v%d: %w (root history unavailable: %v)", roleName, root.Signed.Version, currentErr, err)
+			return rewrapf(err, "refusing to re-sign %s: signature does not verify against root v%d: %w (root history unavailable: %v)", roleName, root.Signed.Version, currentErr, err)
 		}
 		if err := prev.VerifyDelegate("root", newer); err != nil {
-			return fmt.Errorf("refusing to re-sign %s: signature does not verify against root v%d: %w (root v%d does not sign root v%d: %v)", roleName, root.Signed.Version, currentErr, prev.Signed.Version, newer.Signed.Version, err)
+			return refusef("refusing to re-sign %s: signature does not verify against root v%d: %w (root v%d does not sign root v%d: %v)", roleName, root.Signed.Version, currentErr, prev.Signed.Version, newer.Signed.Version, err)
 		}
 		if prev.VerifyDelegate(roleName, md) == nil {
 			if err := verifyRotatedRoleDigest(ctx, redisClient, adminName, appName, roleName, md); err != nil {
-				return fmt.Errorf("refusing to re-sign %s: signed with keys from root v%d that were rotated out: %w", roleName, prev.Signed.Version, err)
+				return rewrapf(err, "refusing to re-sign %s: signed with keys from root v%d that were rotated out: %w", roleName, prev.Signed.Version, err)
 			}
 			logrus.Infof("Stored %s metadata is signed with keys from root v%d (current root v%d); re-signing it with the current keys", roleName, prev.Signed.Version, root.Signed.Version)
 			return nil
@@ -63,7 +63,7 @@ func VerifyForResign(ctx context.Context, redisClient *redis.Client, adminName, 
 		newer = prev
 	}
 
-	return fmt.Errorf("refusing to re-sign %s: signature does not verify against root v%d or any earlier root: %w", roleName, root.Signed.Version, currentErr)
+	return refusef("refusing to re-sign %s: signature does not verify against root v%d or any earlier root: %w", roleName, root.Signed.Version, currentErr)
 }
 
 // The upload has already happened, so the error is logged: returning it would not
@@ -91,7 +91,7 @@ func metadataContentDigest(md any) (string, error) {
 func verifyRotatedRoleDigest(ctx context.Context, redisClient *redis.Client, adminName, appName, roleName string, md any) error {
 	recorded, err := redisClient.HGet(ctx, rotatedRoleDigestsKey(adminName, appName), roleName).Result()
 	if err == redis.Nil {
-		return fmt.Errorf("no %s was recorded at root rotation", roleName)
+		return refusef("no %s was recorded at root rotation", roleName)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to read rotated role digest: %w", err)
@@ -101,7 +101,7 @@ func verifyRotatedRoleDigest(ctx context.Context, redisClient *redis.Client, adm
 		return err
 	}
 	if digest != recorded {
-		return fmt.Errorf("stored %s differs from the one recorded at root rotation", roleName)
+		return refusef("stored %s differs from the one recorded at root rotation", roleName)
 	}
 	return nil
 }

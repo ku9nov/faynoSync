@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	db "faynoSync/mongod"
+	"faynoSync/server/handler/apierr"
 	"faynoSync/server/model"
 	"faynoSync/server/utils"
 	"faynoSync/server/utils/storage"
@@ -836,7 +837,8 @@ func CompletePresignedUpload(c *gin.Context, repository db.AppRepository, databa
 			if len(results) == 0 {
 				release()
 			}
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			message := apierr.ClientMessage(err, "failed to save uploaded file")
+			c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 			return
 		}
 		results = append(results, result)

@@ -25,3 +25,20 @@ func Respond(c *gin.Context, err error) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
 	}
 }
+
+// ClientMessage returns the text of err only if it was written for the API client, otherwise fallback:
+// a database or storage error names hosts, collections and indexes. The caller logs err.
+func ClientMessage(err error, fallback string) string {
+	var accessErr *db.AccessDeniedError
+	var clientErr *db.ClientError
+	switch {
+	case errors.As(err, &accessErr):
+		return accessErr.Message
+	case errors.As(err, &clientErr):
+		return clientErr.Message
+	case errors.Is(err, utils.ErrAppNotFound):
+		return utils.ErrAppNotFound.Error()
+	default:
+		return fallback
+	}
+}

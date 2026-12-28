@@ -3,6 +3,7 @@ package create
 import (
 	"context"
 	db "faynoSync/mongod"
+	"faynoSync/server/handler/apierr"
 	"faynoSync/server/handler/info"
 	"faynoSync/server/model"
 	"faynoSync/server/utils"
@@ -400,7 +401,8 @@ func UploadApp(c *gin.Context, repository db.AppRepository, db *mongo.Database, 
 		if err != nil {
 			logrus.Error(err)
 			finalizeFailed()
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			message := apierr.ClientMessage(err, "failed to save uploaded file")
+			c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 			return
 		}
 		results = append(results, result)

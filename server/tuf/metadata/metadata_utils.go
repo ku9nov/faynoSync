@@ -99,7 +99,7 @@ func validateMetadataUpdatePreconditions(c *gin.Context, redisClient *redis.Clie
 	if err != nil && err != redis.Nil {
 		logrus.Errorf("Failed to read bootstrap state from Redis for key %s: %v", bootstrapKey, err)
 		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
+			"error": "Failed to read bootstrap state",
 		})
 		return nil, false
 	}
@@ -614,6 +614,41 @@ func isTopLevelRole(roleName string) bool {
 // use errors.Is to distinguish this from hard failures (wrong version/type).
 var errRootSignaturesMissing = errors.New("root signatures missing or insufficient")
 
+// refusalError marks metadata refused by a TUF check. Its text explains the refusal to the signer,
+// so it must never wrap a storage or Redis error.
+type refusalError struct {
+	err error
+}
+
+func (e *refusalError) Error() string {
+	return e.err.Error()
+}
+
+func (e *refusalError) Unwrap() error {
+	return e.err
+}
+
+func refusef(format string, args ...interface{}) error {
+	return &refusalError{err: fmt.Errorf(format, args...)}
+}
+
+// rewrapf adds context to cause, which has to be among args. The result is a refusal only if cause itself is one.
+func rewrapf(cause error, format string, args ...interface{}) error {
+	if _, ok := cause.(*refusalError); ok {
+		return refusef(format, args...)
+	}
+	return fmt.Errorf(format, args...)
+}
+
+// finalizeFailureMessage adds the reason to message only for a refusal. The caller logs err.
+func finalizeFailureMessage(message string, err error) string {
+	var refusal *refusalError
+	if errors.As(err, &refusal) {
+		return message + ": " + refusal.Error()
+	}
+	return message
+}
+
 // metaFileFromPath reads path (which must already be written to disk) and
 // returns a MetaFiles entry with version, length, and SHA-256 hash. The hash
 // must match the bytes stored in S3 so clients can verify downloads.
@@ -979,7 +1014,7 @@ func finalizeRootMetadataUpdate(
 				return err
 			}
 			if err := verifyNewRootMetadata(trustedRoot, root); err != nil {
-				return fmt.Errorf("refusing to persist root v%d: %w", root.Signed.Version, err)
+				return refusef("refusing to persist root v%d: %w", root.Signed.Version, err)
 			}
 			if err := recordRotatedRoleDigests(ctx, redisClient, adminName, appName, trustedRoot, tmpDir); err != nil {
 				return fmt.Errorf("refusing to persist root v%d: %w", root.Signed.Version, err)
@@ -1050,7 +1085,7 @@ func finalizeTargetsMetadataUpdate(
 		return fmt.Errorf("targets metadata not loaded for role %s", roleName)
 	}
 	if !targets.Signed.Expires.After(time.Now().UTC()) {
-		return fmt.Errorf("targets metadata for role %s is expired", roleName)
+		return refusef("targets metadata for role %s is expired", roleName)
 	}
 
 	targetsFilename := fmt.Sprintf("%d.%s.json", targets.Signed.Version, roleName)
@@ -1119,7 +1154,7 @@ func finalizeTargetsMetadataUpdate(
 		}
 
 		if trusted, ok := repo.Snapshot().Signed.Meta[fmt.Sprintf("%s.json", roleName)]; ok && trusted.Version >= targets.Signed.Version {
-			return fmt.Errorf("%s version %d must be greater than trusted snapshot version %d", roleName, targets.Signed.Version, trusted.Version)
+			return refusef("%s version %d must be greater than trusted snapshot version %d", roleName, targets.Signed.Version, trusted.Version)
 		}
 
 		if err := tuf_storage.UploadMetadataToS3(ctx, adminName, appName, targetsFilename, targetsPath); err != nil {

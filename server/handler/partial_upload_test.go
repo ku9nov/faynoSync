@@ -188,6 +188,7 @@ func TestPartialUpload_FeedIsRewritten(t *testing.T) {
 			require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
 			var response map[string]string
 			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response), "one JSON body: %s", w.Body.String())
+			assert.NotContains(t, w.Body.String(), "write failed", "the database error belongs in the log")
 
 			feed := f.object(t, f.velopackKey("windows", "releases.stable.json"))
 			assert.Contains(t, feed, nupkgName("1.0.0"))

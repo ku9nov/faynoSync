@@ -41,6 +41,11 @@ func newResignKey(t *testing.T) resignKey {
 	return resignKey{key: key, id: id, signer: signer}
 }
 
+func assertShownToSigner(t *testing.T, err error) {
+	t.Helper()
+	assert.Equal(t, "failed: "+err.Error(), finalizeFailureMessage("failed", err))
+}
+
 // rotatedRoots returns root v1 and root v2 where v2 replaces the snapshot key
 // and is signed by v2Signer (the v1 root key for a legitimate rotation).
 func rotatedRoots(t *testing.T, rootKey, oldSnapshot, newSnapshot, timestampKey resignKey, v2Signer signature.Signer) (v1Bytes []byte, v2 *tuf_metadata.Metadata[tuf_metadata.RootType]) {
@@ -128,6 +133,7 @@ func TestVerifyForResign_ForgedSignature_Refused(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "refusing to re-sign snapshot")
+	assertShownToSigner(t, err)
 }
 
 // Snapshot rotated in v2, timestamp rotated in v3, snapshot never re-signed in
@@ -170,6 +176,7 @@ func TestVerifyForResign_CurrentRootNotSignedByPrevious_Refused(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "refusing to re-sign snapshot")
 	assert.Contains(t, err.Error(), "root v1 does not sign root v2")
+	assertShownToSigner(t, err)
 }
 
 // A forged older root that copies the real root keys (so it "signs" the current
@@ -191,6 +198,7 @@ func TestVerifyForResign_ForgedOlderRootInStorage_Refused(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "does not match the anchored digest")
+	assertShownToSigner(t, err)
 }
 
 // The attack from a leaked, rotated-out key: new content signed with it must not
@@ -213,6 +221,7 @@ func TestVerifyForResign_ContentSignedWithRotatedKeyAfterRotation_Refused(t *tes
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "signed with keys from root v1 that were rotated out")
 	assert.Contains(t, err.Error(), "differs from the one recorded at root rotation")
+	assertShownToSigner(t, err)
 }
 
 // To verify: In verifyRotatedRoleDigest treat a missing record as a match; test will fail.
@@ -225,6 +234,7 @@ func TestVerifyForResign_SignedWithRotatedKeyNothingRecorded_Refused(t *testing.
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no snapshot was recorded at root rotation")
+	assertShownToSigner(t, err)
 }
 
 // Once the role verifies under the current root the record must go, or the old
@@ -346,6 +356,7 @@ func TestFinalizeTargetsMetadataUpdate_ForgedSnapshot_RefusedBeforeUpload(t *tes
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "refusing to re-sign snapshot")
+	assertShownToSigner(t, err)
 }
 
 // To verify: In finalizeRootMetadataUpdate drop the recordRotatedRoleDigests call; test will fail (nothing recorded).
@@ -416,4 +427,32 @@ func TestRetireRotatedRoleDigest_RemovesOnlyThatRole(t *testing.T) {
 	left, err := redisClient.HKeys(ctx, key).Result()
 	require.NoError(t, err)
 	assert.Equal(t, []string{"timestamp"}, left)
+}
+
+// To verify: In VerifyForResign build these errors with refusef; test will fail (Redis or storage text shown).
+func TestVerifyForResign_HistoryUnavailable_HidesCause(t *testing.T) {
+	rootKey, oldSnap, newSnap, tsKey := newResignKey(t), newResignKey(t), newResignKey(t), newResignKey(t)
+	v1Bytes, root := rotatedRoots(t, rootKey, oldSnap, newSnap, tsKey, rootKey.signer)
+	snapshot := signedSnapshot(t, oldSnap.signer)
+
+	for name, prepare := range map[string]func(t *testing.T) *redis.Client{
+		"storage": func(t *testing.T) *redis.Client {
+			serveMetadata(t, map[string][]byte{})
+			return anchorRoots(t, map[int64][]byte{1: v1Bytes})
+		},
+		"redis": func(t *testing.T) *redis.Client {
+			serveMetadata(t, map[string][]byte{"1.root.json": v1Bytes})
+			mr := miniredis.RunT(t)
+			mr.SetError("LOADING redis.internal:6379")
+			return redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := VerifyForResign(context.Background(), prepare(t), "admin", "app", root, "snapshot", snapshot, t.TempDir())
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "root history unavailable", "the log needs the cause")
+			assert.Equal(t, "failed", finalizeFailureMessage("failed", err))
+		})
+	}
 }

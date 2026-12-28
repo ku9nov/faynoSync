@@ -73,7 +73,7 @@ func (c *appRepository) GetAppByName(appName string, ctx context.Context, page, 
 
 		// Check if the user has any allowed apps
 		if len(teamUser.Permissions.Apps.Allowed) == 0 {
-			return nil, errors.New("you don't have permission to access any apps")
+			return nil, accessDenied("you don't have permission to access any apps")
 		}
 	}
 
@@ -94,7 +94,7 @@ func (c *appRepository) GetAppByName(appName string, ctx context.Context, page, 
 		}
 
 		if !appAllowed {
-			return nil, errors.New("you don't have permission to access this app")
+			return nil, accessDenied("you don't have permission to access this app")
 		}
 	}
 
@@ -125,7 +125,7 @@ func (c *appRepository) GetAppByName(appName string, ctx context.Context, page, 
 				"owner":        pipelineOwner,
 			}).Decode(&channelMeta)
 			if err != nil {
-				return nil, fmt.Errorf("channel not found in apps_meta collection")
+				return nil, clientErrorf("channel not found in apps_meta collection")
 			}
 			matchStage["channel_id"] = channelMeta.ID
 		case "published", "critical":
@@ -144,7 +144,7 @@ func (c *appRepository) GetAppByName(appName string, ctx context.Context, page, 
 				"owner": pipelineOwner,
 			}).Decode(&meta)
 			if err != nil {
-				return nil, fmt.Errorf("%s not found in apps_meta collection", key)
+				return nil, clientErrorf("%s not found in apps_meta collection", key)
 			}
 
 			// Add the filter to the artifacts array
@@ -584,7 +584,7 @@ func (c *appRepository) getMeta(ctx context.Context, metaCollection *mongo.Colle
 	filter := bson.D{{Key: key, Value: value}, {Key: "owner", Value: owner}}
 	err := metaCollection.FindOne(ctx, filter).Decode(result)
 	if err != nil {
-		return fmt.Errorf("%s not found in apps_meta collection", key)
+		return clientErrorf("%s not found in apps_meta collection", key)
 	}
 	return nil
 }
