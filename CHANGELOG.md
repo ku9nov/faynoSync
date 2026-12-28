@@ -9,6 +9,7 @@
 - `POST /signup` returns `400` for empty credentials and for passwords over 72 bytes.
 - When MongoDB, Redis or storage fails, most routes return `500` with a fixed message instead of the raw error; some used to return `400`.
 - Renaming a channel, platform or arch to a taken name returns `<type> with this name already exists`.
+- `/telemetry/beacon` replaces `-` with `.` in versions, as `/checkVersion` does.
 - Dashboard: fixed repeated root metadata requests and refused TUF signatures shown as missing; updated `axios` to 1.22.0 (GHSA-26pv-57r2-4g6r).
 
 ## v2.13.1
