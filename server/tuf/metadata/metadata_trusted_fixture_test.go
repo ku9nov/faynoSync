@@ -4,11 +4,17 @@ import (
 	"context"
 	"crypto"
 	"crypto/ed25519"
+	"faynoSync/server/tuf/models"
 	tuf_storage "faynoSync/server/tuf/storage"
 	"fmt"
+	"maps"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
+	"github.com/go-redis/redis/v8"
 	"github.com/sigstore/sigstore/pkg/signature"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
@@ -213,5 +219,72 @@ func (f trustedStoreFixture) install(t *testing.T, listFilenames []string) func(
 		tuf_storage.ListMetadataForLatest = savedList
 		tuf_storage.GetViperForDownload = savedViper
 		tuf_storage.StorageFactoryForDownload = savedFactory
+	}
+}
+
+// An outage is a server error with a fixed text. Metadata that was loaded and refused keeps its reason:
+// the signer has to learn that the stored files were changed.
+// To verify: In PostMetadataSign drop either errTrustedUnavailable check; test will fail (400 with the storage error).
+func TestPostMetadataSign_TrustedMetadataNotUsable(t *testing.T) {
+	const role = "beta"
+	delegation := &fixtureDelegation{role: role}
+	fixture := buildTrustedStoreFixture(t, 1, []*fixtureDelegation{delegation})
+	foreign := buildTrustedStoreFixture(t, 1, nil)
+	unsignedRoot, err := tuf_metadata.Root(time.Now().Add(time.Hour)).ToBytes(false)
+	require.NoError(t, err)
+
+	staged := tuf_metadata.Targets(time.Now().Add(time.Hour))
+	staged.Signed.Version = 2
+	_, err = staged.Sign(delegation.signer)
+	require.NoError(t, err)
+	signature := models.Signature{KeyID: delegation.keyID, Sig: staged.Signatures[0].Signature.String()}
+	signed, err := staged.ToBytes(false)
+	require.NoError(t, err)
+	staged.Signatures = nil
+	unsigned, err := staged.ToBytes(false)
+	require.NoError(t, err)
+
+	tests := map[string]struct {
+		role   string
+		staged []byte
+		file   string
+		body   []byte
+		reason string
+	}{
+		"root missing, new signature":           {role, unsigned, "1.root.json", nil, ""},
+		"targets missing, new signature":        {role, unsigned, "1.targets.json", nil, ""},
+		"targets missing, known signature":      {role, signed, "1.targets.json", nil, ""},
+		"snapshot missing":                      {role, signed, "1.snapshot.json", nil, ""},
+		"root missing, targets role":            {"targets", signed, "1.root.json", nil, ""},
+		"root not signed, new signature":        {role, unsigned, "1.root.json", unsignedRoot, "trusted root metadata signature verification failed"},
+		"root not signed, targets role":         {"targets", signed, "1.root.json", unsignedRoot, "trusted root metadata signature verification failed"},
+		"targets signed by a foreign key":       {role, unsigned, "1.targets.json", foreign.bodies["1.targets.json"], "trusted targets metadata signature verification failed"},
+		"targets signed by a foreign key, late": {role, signed, "1.targets.json", foreign.bodies["1.targets.json"], "trusted targets metadata signature verification failed"},
+		"snapshot signed by a foreign key":      {role, signed, "1.snapshot.json", foreign.bodies["1.snapshot.json"], "trusted snapshot metadata signature verification failed"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			store := trustedStoreFixture{bodies: maps.Clone(fixture.bodies), filenames: fixture.filenames}
+			if tt.body == nil {
+				delete(store.bodies, tt.file)
+			} else {
+				store.bodies[tt.file] = tt.body
+			}
+			defer store.install(t, nil)()
+			mr := miniredis.RunT(t)
+			mr.Set("BOOTSTRAP_admin_app", "done")
+			mr.Set(strings.ToUpper(tt.role)+"_SIGNING_admin_app", string(tt.staged))
+			c, w := makePostMetadataSignContext("admin", "app", models.MetadataSignPostPayload{Role: tt.role, Signature: signature})
+
+			PostMetadataSign(c, redis.NewClient(&redis.Options{Addr: mr.Addr()}))
+
+			if tt.reason == "" {
+				require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+				require.JSONEq(t, `{"message":"Signature Failed","error":"Failed to load trusted metadata"}`, w.Body.String())
+				return
+			}
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			require.Contains(t, w.Body.String(), tt.reason)
+		})
 	}
 }

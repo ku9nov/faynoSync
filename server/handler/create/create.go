@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	db "faynoSync/mongod"
+	"faynoSync/server/handler/apierr"
 	"faynoSync/server/model"
 	"faynoSync/server/utils"
 	"faynoSync/server/utils/updaters"
@@ -140,7 +141,9 @@ func CreateItem(c *gin.Context, repository db.AppRepository, itemType string) {
 	}
 
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		logrus.Errorf("Failed to create %s: %v", itemType, err)
+		message := apierr.ClientMessage(err, "failed to create "+itemType)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 		return
 	}
 
@@ -158,7 +161,9 @@ func CreateItem(c *gin.Context, repository db.AppRepository, itemType string) {
 		}
 
 		if _, createReportKeyErr := repository.CreateReportKey(appID, requester, ctx); createReportKeyErr != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": createReportKeyErr.Error()})
+			logrus.Errorf("Failed to create report key of app %s: %v", appID.Hex(), createReportKeyErr)
+			message := apierr.ClientMessage(createReportKeyErr, "failed to create report key")
+			c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 			return
 		}
 	}

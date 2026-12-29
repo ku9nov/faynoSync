@@ -1,9 +1,13 @@
 package server
 
 import (
+	"faynoSync/server/handler"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/spf13/viper"
 )
 
@@ -51,6 +55,71 @@ func TestValidateSecrets(t *testing.T) {
 			}
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("expected error containing %q, got %v", tt.wantErr, err)
+			}
+		})
+	}
+}
+
+// Writes a body, so a route with the limiter after its handler answers 200 and fails the test.
+type stubPublicHandler struct{ handler.AppHandler }
+
+func (stubPublicHandler) SquirrelReleases(c *gin.Context)        { c.String(http.StatusOK, "handled") }
+func (stubPublicHandler) FindVelopackFeed(c *gin.Context)        { c.String(http.StatusOK, "handled") }
+func (stubPublicHandler) FindLatestVersion(c *gin.Context)       { c.String(http.StatusOK, "handled") }
+func (stubPublicHandler) FetchLatestVersionOfApp(c *gin.Context) { c.String(http.StatusOK, "handled") }
+func (stubPublicHandler) TelemetryBeacon(c *gin.Context)         { c.String(http.StatusOK, "handled") }
+func (stubPublicHandler) DownloadArtifact(c *gin.Context)        { c.String(http.StatusOK, "handled") }
+
+func TestPublicRoutesAreRateLimited(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	limited := func(c *gin.Context) { c.AbortWithStatus(http.StatusTooManyRequests) }
+	noTelemetryCheck := func(c *gin.Context) {}
+
+	router := gin.New()
+	registerPublicRoutes(router, stubPublicHandler{}, limited, noTelemetryCheck)
+
+	paths := []string{
+		"/update/admin/app/stable/windows/amd64/1.0.0/RELEASES",
+		"/velopack/admin/app/windows/amd64/releases.stable.json",
+		"/checkVersion",
+		"/apps/latest",
+		"/telemetry/beacon",
+		"/download",
+		"/download/app/app-1.0.0.zip",
+	}
+	if registered := len(router.Routes()); registered != len(paths) {
+		t.Fatalf("%d public routes are registered, the test covers %d", registered, len(paths))
+	}
+	for _, path := range paths {
+		t.Run(path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+			if w.Code != http.StatusTooManyRequests {
+				t.Fatalf("expected 429, got %d", w.Code)
+			}
+		})
+	}
+}
+
+func TestPublicRateLimitValue(t *testing.T) {
+	tests := []struct {
+		raw     string
+		want    int64
+		wantErr bool
+	}{
+		{raw: "", want: 0},
+		{raw: "0", want: 0},
+		{raw: "120", want: 120},
+		{raw: "-1", wantErr: true},
+		{raw: "120/m", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.raw, func(t *testing.T) {
+			config := viper.New()
+			config.Set(envPublicRateLimit, tt.raw)
+			got, err := publicRateLimit(config)
+			if (err != nil) != tt.wantErr || got != tt.want {
+				t.Fatalf("got %d, %v", got, err)
 			}
 		})
 	}

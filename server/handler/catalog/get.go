@@ -3,6 +3,7 @@ package catalog
 import (
 	"context"
 	db "faynoSync/mongod"
+	"faynoSync/server/handler/apierr"
 	"faynoSync/server/model"
 	"faynoSync/server/utils"
 	"net/http"
@@ -74,7 +75,8 @@ func GetAppByName(c *gin.Context, repository db.AppRepository, database *mongo.D
 	result, err := repository.GetAppByName(appName, ctx, page, limit, owner, filters)
 	if err != nil {
 		logrus.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		message := apierr.ClientMessage(err, "failed to fetch app")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 		return
 	}
 

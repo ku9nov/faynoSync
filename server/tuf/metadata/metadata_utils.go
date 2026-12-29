@@ -99,7 +99,7 @@ func validateMetadataUpdatePreconditions(c *gin.Context, redisClient *redis.Clie
 	if err != nil && err != redis.Nil {
 		logrus.Errorf("Failed to read bootstrap state from Redis for key %s: %v", bootstrapKey, err)
 		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": err.Error(),
+			"error": "Failed to read bootstrap state",
 		})
 		return nil, false
 	}
@@ -287,7 +287,7 @@ func loadVerifiedTrustedTargetsRole(ctx context.Context, adminName string, appNa
 	if roleName == "targets" {
 		repo.SetTargets("targets", roleMeta)
 		if err := repo.Root().VerifyDelegate("targets", roleMeta); err != nil {
-			return nil, nil, fmt.Errorf("trusted targets metadata signature verification failed: %w", err)
+			return nil, nil, refusef("trusted targets metadata signature verification failed: %w", err)
 		}
 	} else {
 		targetsMeta, _, err := downloadTrustedTargetsRole(ctx, adminName, appName, "targets")
@@ -296,19 +296,19 @@ func loadVerifiedTrustedTargetsRole(ctx context.Context, adminName string, appNa
 		}
 		repo.SetTargets("targets", targetsMeta)
 		if err := repo.Root().VerifyDelegate("targets", targetsMeta); err != nil {
-			return nil, nil, fmt.Errorf("trusted targets metadata signature verification failed: %w", err)
+			return nil, nil, refusef("trusted targets metadata signature verification failed: %w", err)
 		}
 		if !targetsMeta.Signed.Expires.After(now) {
-			return nil, nil, fmt.Errorf("trusted targets metadata is expired at %s", targetsMeta.Signed.Expires.UTC().Format(time.RFC3339))
+			return nil, nil, refusef("trusted targets metadata is expired at %s", targetsMeta.Signed.Expires.UTC().Format(time.RFC3339))
 		}
 		repo.SetTargets(roleName, roleMeta)
 		if err := repo.Targets("targets").VerifyDelegate(roleName, roleMeta); err != nil {
-			return nil, nil, fmt.Errorf("trusted %s metadata signature verification failed: %w", roleName, err)
+			return nil, nil, refusef("trusted %s metadata signature verification failed: %w", roleName, err)
 		}
 	}
 
 	if !roleMeta.Signed.Expires.After(now) {
-		return nil, nil, fmt.Errorf("trusted %s metadata is expired at %s", roleName, roleMeta.Signed.Expires.UTC().Format(time.RFC3339))
+		return nil, nil, refusef("trusted %s metadata is expired at %s", roleName, roleMeta.Signed.Expires.UTC().Format(time.RFC3339))
 	}
 
 	return roleMeta, roleData, nil
@@ -344,10 +344,10 @@ func trustedDelegatedVersionFromSnapshot(ctx context.Context, adminName string, 
 	repo.SetRoot(rootMeta)
 	repo.SetSnapshot(snapshotMeta)
 	if err := repo.Root().VerifyDelegate("snapshot", snapshotMeta); err != nil {
-		return 0, fmt.Errorf("trusted snapshot metadata signature verification failed: %w", err)
+		return 0, refusef("trusted snapshot metadata signature verification failed: %w", err)
 	}
 	if !snapshotMeta.Signed.Expires.After(time.Now().UTC()) {
-		return 0, fmt.Errorf("trusted snapshot metadata is expired at %s", snapshotMeta.Signed.Expires.UTC().Format(time.RFC3339))
+		return 0, refusef("trusted snapshot metadata is expired at %s", snapshotMeta.Signed.Expires.UTC().Format(time.RFC3339))
 	}
 
 	mf, ok := snapshotMeta.Signed.Meta[fmt.Sprintf("%s.json", roleName)]
@@ -410,11 +410,11 @@ func parseAndVerifyTrustedRoot(rootData []byte) (*metadata.Metadata[metadata.Roo
 	}
 
 	if !rootMeta.Signed.Expires.After(time.Now().UTC()) {
-		return nil, fmt.Errorf("trusted root metadata is expired at %s", rootMeta.Signed.Expires.UTC().Format(time.RFC3339))
+		return nil, refusef("trusted root metadata is expired at %s", rootMeta.Signed.Expires.UTC().Format(time.RFC3339))
 	}
 
 	if err := rootMeta.VerifyDelegate("root", rootMeta); err != nil {
-		return nil, fmt.Errorf("trusted root metadata signature verification failed: %w", err)
+		return nil, refusef("trusted root metadata signature verification failed: %w", err)
 	}
 
 	return rootMeta, nil
@@ -613,6 +613,60 @@ func isTopLevelRole(roleName string) bool {
 // metadata is structurally valid but lacks sufficient signatures. Callers
 // use errors.Is to distinguish this from hard failures (wrong version/type).
 var errRootSignaturesMissing = errors.New("root signatures missing or insufficient")
+
+// refusalError marks metadata refused by a TUF check. Its text explains the refusal to the signer,
+// so it must never wrap a storage or Redis error.
+type refusalError struct {
+	err error
+}
+
+func (e *refusalError) Error() string {
+	return e.err.Error()
+}
+
+func (e *refusalError) Unwrap() error {
+	return e.err
+}
+
+func refusef(format string, args ...interface{}) error {
+	return &refusalError{err: fmt.Errorf(format, args...)}
+}
+
+// rewrapf adds context to cause, which has to be among args. The result is a refusal only if cause itself is one.
+func rewrapf(cause error, format string, args ...interface{}) error {
+	if _, ok := cause.(*refusalError); ok {
+		return refusef(format, args...)
+	}
+	return fmt.Errorf(format, args...)
+}
+
+// finalizeFailureMessage adds the reason to message only for a refusal. The caller logs err.
+func finalizeFailureMessage(message string, err error) string {
+	var refusal *refusalError
+	if errors.As(err, &refusal) {
+		return message + ": " + refusal.Error()
+	}
+	return message
+}
+
+// errTrustedUnavailable marks trusted metadata that could not be loaded, unlike metadata that was loaded and refused.
+var errTrustedUnavailable = errors.New("trusted metadata is unavailable")
+
+func trustedLoadError(context string, err error) error {
+	var refusal *refusalError
+	if errors.As(err, &refusal) {
+		return fmt.Errorf("%s: %w", context, refusal)
+	}
+	return fmt.Errorf("%s: %w: %w", context, errTrustedUnavailable, err)
+}
+
+func respondTrustedUnavailable(c *gin.Context, err error) {
+	logrus.Errorf("Failed to load trusted metadata: %v", err)
+	c.JSON(http.StatusInternalServerError, gin.H{
+		"message": "Signature Failed",
+		"error":   "Failed to load trusted metadata",
+	})
+}
 
 // metaFileFromPath reads path (which must already be written to disk) and
 // returns a MetaFiles entry with version, length, and SHA-256 hash. The hash
@@ -888,7 +942,7 @@ func validateIncomingMetadataSignature(
 		if !isSigningState {
 			trustedRoot, trustedErr := loadTrustedRootFromS3(ctx, adminName, appName)
 			if trustedErr != nil {
-				return fmt.Errorf("trusted root is required for signature authorization: %w", trustedErr)
+				return trustedLoadError("trusted root is required for signature authorization", trustedErr)
 			}
 			trustedRootSigned, signedErr := extractSignedSection(trustedRoot)
 			if signedErr != nil {
@@ -908,7 +962,7 @@ func validateIncomingMetadataSignature(
 		if roleName == "targets" {
 			trustedRoot, trustedErr := loadTrustedRootFromS3(ctx, adminName, appName)
 			if trustedErr != nil {
-				return fmt.Errorf("trusted root is required for signature authorization: %w", trustedErr)
+				return trustedLoadError("trusted root is required for signature authorization", trustedErr)
 			}
 			trustedRootSigned, signedErr := extractSignedSection(trustedRoot)
 			if signedErr != nil {
@@ -921,7 +975,7 @@ func validateIncomingMetadataSignature(
 		} else {
 			trustedTargets, trustedErr := loadTrustedTargetsFromS3(ctx, adminName, appName)
 			if trustedErr != nil {
-				return fmt.Errorf("trusted targets metadata is required for delegated signature authorization: %w", trustedErr)
+				return trustedLoadError("trusted targets metadata is required for delegated signature authorization", trustedErr)
 			}
 			allowedKeys, err = getDelegatedRoleKeysFromTrustedTargets(trustedTargets, roleName)
 			if err != nil {
@@ -979,7 +1033,7 @@ func finalizeRootMetadataUpdate(
 				return err
 			}
 			if err := verifyNewRootMetadata(trustedRoot, root); err != nil {
-				return fmt.Errorf("refusing to persist root v%d: %w", root.Signed.Version, err)
+				return refusef("refusing to persist root v%d: %w", root.Signed.Version, err)
 			}
 			if err := recordRotatedRoleDigests(ctx, redisClient, adminName, appName, trustedRoot, tmpDir); err != nil {
 				return fmt.Errorf("refusing to persist root v%d: %w", root.Signed.Version, err)
@@ -1050,7 +1104,7 @@ func finalizeTargetsMetadataUpdate(
 		return fmt.Errorf("targets metadata not loaded for role %s", roleName)
 	}
 	if !targets.Signed.Expires.After(time.Now().UTC()) {
-		return fmt.Errorf("targets metadata for role %s is expired", roleName)
+		return refusef("targets metadata for role %s is expired", roleName)
 	}
 
 	targetsFilename := fmt.Sprintf("%d.%s.json", targets.Signed.Version, roleName)
@@ -1119,7 +1173,7 @@ func finalizeTargetsMetadataUpdate(
 		}
 
 		if trusted, ok := repo.Snapshot().Signed.Meta[fmt.Sprintf("%s.json", roleName)]; ok && trusted.Version >= targets.Signed.Version {
-			return fmt.Errorf("%s version %d must be greater than trusted snapshot version %d", roleName, targets.Signed.Version, trusted.Version)
+			return refusef("%s version %d must be greater than trusted snapshot version %d", roleName, targets.Signed.Version, trusted.Version)
 		}
 
 		if err := tuf_storage.UploadMetadataToS3(ctx, adminName, appName, targetsFilename, targetsPath); err != nil {

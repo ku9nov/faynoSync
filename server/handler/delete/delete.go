@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	db "faynoSync/mongod"
+	"faynoSync/server/handler/apierr"
 	"faynoSync/server/handler/create"
 	"faynoSync/server/handler/info"
 	"faynoSync/server/model"
@@ -165,7 +166,7 @@ func respondOnMissingVersions(
 	owners, err := repository.FetchVersionOwners(missing, ctx)
 	if err != nil {
 		logrus.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check versions of app", "details": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to check versions of app", "details": "internal server error"})
 		return
 	}
 
@@ -246,7 +247,7 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 	versions, err := repository.FetchVersionsByIDs(ids, owner, ctx)
 	if err != nil {
 		logrus.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch versions of app", "details": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to fetch versions of app", "details": "internal server error"})
 		return
 	}
 
@@ -314,7 +315,7 @@ func DeleteSpecificVersionOfApp(c *gin.Context, repository db.AppRepository, db 
 	result, err := repository.DeleteVersionsByIDs(ids, owner, ctx)
 	if err != nil {
 		logrus.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete specific version of app", "details": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete specific version of app", "details": "internal server error"})
 		return
 	}
 	logrus.Infof("Deleted %d version(s) of app %s requested by %s", result, appName, owner)
@@ -385,7 +386,7 @@ func DeleteSpecificArtifactOfApp(c *gin.Context, repository db.AppRepository, db
 
 	ctxQueryMap, err := utils.ValidateUpdateParams(c, db, owner)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apierr.RespondInvalidParams(c, err)
 		return
 	}
 
@@ -531,7 +532,8 @@ func deleteEntity(c *gin.Context, repository db.AppRepository, itemType string) 
 	}
 	if err != nil {
 		logrus.Error(err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete " + itemType, "details": err.Error()})
+		details := apierr.ClientMessage(err, "internal server error")
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to delete " + itemType, "details": details})
 		return
 	}
 	var tag language.Tag

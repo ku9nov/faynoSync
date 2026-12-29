@@ -1736,7 +1736,7 @@ func TestPostMetadataSign_RootBootstrapSigning_ThresholdNotReached_ReturnsBadReq
 }
 
 // To verify: In PostMetadataSign re-introduce self-validation fallback when trusted root is unavailable; test will fail (must reject root rotation).
-func TestPostMetadataSign_RootRotation_TrustedRootUnavailable_ReturnsBadRequest(t *testing.T) {
+func TestPostMetadataSign_RootRotation_TrustedRootUnavailable_HidesError(t *testing.T) {
 	rootJSON, keyID := makeValidRootJSONForSign(t)
 	payload := models.MetadataSignPostPayload{Role: "root", Signature: models.Signature{KeyID: keyID, Sig: hex.EncodeToString(make([]byte, 32))}}
 	c, w := makePostMetadataSignContext("admin", "myapp", payload)
@@ -1764,11 +1764,8 @@ func TestPostMetadataSign_RootRotation_TrustedRootUnavailable_ReturnsBadRequest(
 
 	PostMetadataSign(c, client)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	var body map[string]interface{}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Equal(t, "Signature Failed", body["message"])
-	assert.Contains(t, body["error"], "trusted root is required for root rotation")
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"message":"Signature Failed","error":"Failed to load trusted metadata"}`, w.Body.String())
 }
 
 // To verify: In PostMetadataSign change error response when finalize fails; test will fail (wrong status).
@@ -1803,7 +1800,89 @@ func TestPostMetadataSign_Root_FinalizeFails_ReturnsInternalServerError(t *testi
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	var body map[string]interface{}
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Contains(t, body["error"], "Failed to finalize")
+	assert.Equal(t, "Failed to finalize metadata", body["error"], "the storage error belongs in the log")
+}
+
+// To verify: In PostMetadataSign append the finalize error of a targets role to the response; test will fail (key path shown).
+func TestPostMetadataSign_Targets_FinalizeFails_HidesError(t *testing.T) {
+	repo, keys, keyIDs := makeValidRolesWithKeys(t)
+	rootBody, err := repo.Root().ToBytes(true)
+	require.NoError(t, err)
+	trustedTargets, err := repo.Targets("targets").ToBytes(true)
+	require.NoError(t, err)
+	serveMetadata(t, map[string][]byte{"1.root.json": rootBody, "1.targets.json": trustedTargets})
+	savedList := tuf_storage.ListMetadataForLatest
+	tuf_storage.ListMetadataForLatest = func(context.Context, string, string, string) ([]string, error) {
+		return []string{"1.root.json", "1.targets.json"}, nil
+	}
+	defer func() { tuf_storage.ListMetadataForLatest = savedList }()
+	// No online keys here, so finalizing fails on the snapshot key and its error names the key.
+	savedKeyDir := viper.GetString("ONLINE_KEY_DIR")
+	viper.Set("ONLINE_KEY_DIR", t.TempDir())
+	defer viper.Set("ONLINE_KEY_DIR", savedKeyDir)
+
+	staged := repo.Targets("targets")
+	staged.Signed.Version = 2
+	staged.ClearSignatures()
+	signer, err := signature.LoadSigner(keys["targets"], crypto.Hash(0))
+	require.NoError(t, err)
+	sig, err := staged.Sign(signer)
+	require.NoError(t, err)
+
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	mr.Set("BOOTSTRAP_admin_myapp", "done")
+	mr.Set("TARGETS_SIGNING_admin_myapp", string(mustBuildTargetsJSON(t, staged)))
+	c, w := makePostMetadataSignContext("admin", "myapp", models.MetadataSignPostPayload{
+		Role: "targets", Signature: models.Signature{KeyID: keyIDs["targets"], Sig: sig.Signature.String()},
+	})
+
+	PostMetadataSign(c, client)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"error":"Failed to finalize metadata"}`, w.Body.String())
+}
+
+// To verify: In PostMetadataRotate append the finalize error to the response; test will fail (storage host shown).
+func TestPostMetadataRotate_FinalizeFails_HidesError(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	repo := rootRotationFixture(t, client)
+	mr.Set("BOOTSTRAP_admin_app", "done")
+	rawRoot, err := repo.Root().ToBytes(true)
+	require.NoError(t, err)
+	var newRoot models.RootMetadata
+	require.NoError(t, json.Unmarshal(rawRoot, &newRoot))
+
+	savedViper := tuf_storage.GetViperForUpload
+	savedFactory := tuf_storage.StorageFactoryForUpload
+	tuf_storage.GetViperForUpload = func() *viper.Viper { return viper.New() }
+	tuf_storage.StorageFactoryForUpload = func(*viper.Viper) tuf_storage.StorageFactory {
+		return &uploadMockFactory{err: fmt.Errorf("dial tcp storage.internal:9000: connection refused")}
+	}
+	defer func() {
+		tuf_storage.GetViperForUpload = savedViper
+		tuf_storage.StorageFactoryForUpload = savedFactory
+	}()
+	c, w := makePostMetadataRotateContext("admin", "app", models.MetadataPostPayload{Metadata: map[string]models.RootMetadata{"root": newRoot}})
+
+	PostMetadataRotate(c, client)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"message":"Metadata Update Failed","error":"Failed to finalize update"}`, w.Body.String())
+}
+
+// To verify: In validateMetadataUpdatePreconditions answer with the Redis error; test will fail (Redis text shown).
+func TestPostMetadataRotate_BootstrapStateUnreadable_HidesError(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	mr.SetError("READONLY redis.internal:6379")
+	c, w := makePostMetadataRotateContext("admin", "myapp", models.MetadataPostPayload{Metadata: map[string]models.RootMetadata{"root": {}}})
+
+	PostMetadataRotate(c, client)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"error":"Failed to read bootstrap state"}`, w.Body.String())
 }
 
 // To verify: In PostMetadataSign change error response when targets FromFile fails; test will fail (wrong status).
@@ -1826,7 +1905,7 @@ func TestPostMetadataSign_Targets_LoadFromFileFails_ReturnsBadRequest(t *testing
 }
 
 // To verify: In PostMetadataSign remove trusted-root key authorization for targets signatures; test will fail (must reject unauthorized signature flow).
-func TestPostMetadataSign_Targets_WithoutTrustedRoot_RejectsSignature(t *testing.T) {
+func TestPostMetadataSign_Targets_TrustedRootUnavailable_RejectsSignature(t *testing.T) {
 	targetsJSON := makeValidTargetsJSONForSign(t)
 	payload := models.MetadataSignPostPayload{Role: "targets", Signature: models.Signature{KeyID: "k1", Sig: hex.EncodeToString(make([]byte, 32))}}
 	c, w := makePostMetadataSignContext("admin", "myapp", payload)
@@ -1844,11 +1923,8 @@ func TestPostMetadataSign_Targets_WithoutTrustedRoot_RejectsSignature(t *testing
 
 	PostMetadataSign(c, client)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	var body map[string]interface{}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Equal(t, "Signature Failed", body["message"])
-	assert.Contains(t, body["error"], "trusted root is required for signature authorization")
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"message":"Signature Failed","error":"Failed to load trusted metadata"}`, w.Body.String())
 }
 
 type uploadMockClient struct{}
@@ -2183,6 +2259,8 @@ func TestFinalizeRootMetadataUpdate_NotSignedByAnchoredRoot_Refused(t *testing.T
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "refusing to persist root v2")
+	var refusal *refusalError
+	assert.ErrorAs(t, err, &refusal, "the signer has to see the reason")
 }
 
 // rootRotationFixture serves and anchors root v1 and returns a repo holding root
@@ -2531,6 +2609,8 @@ func TestFinalizeTargetsMetadataUpdate_VersionNotAboveTrustedSnapshot_RejectedBe
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "targets version 1 must be greater than trusted snapshot version 1")
+	var refusal *refusalError
+	assert.ErrorAs(t, err, &refusal, "the signer has to see the reason")
 }
 
 // setupFinalizeTargetsFixture serves 1.root.json and 1.snapshot.json (binding
@@ -2795,10 +2875,10 @@ func TestLoadTrustedTargetsFromS3_Success_WithMockedStorage(t *testing.T) {
 	assert.Equal(t, float64(2), result["signed"].(map[string]interface{})["version"])
 }
 
-// --- C-2 regression: PostMetadataSign targets path returns 400 on S3 error (not silent 200) ---
+// --- C-2 regression: PostMetadataSign targets path fails on S3 error (not silent 200) ---
 
-// To verify: (restore nested if-err==nil blocks); test will fail (200 instead of 400).
-func TestPostMetadataSign_Targets_S3UnavailableDuringVerification_ReturnsBadRequest(t *testing.T) {
+// To verify: (restore nested if-err==nil blocks); test will fail (200 instead of 500).
+func TestPostMetadataSign_Targets_S3UnavailableDuringVerification_HidesError(t *testing.T) {
 	// Build valid go-tuf targets JSON so FromFile succeeds inside the switch case.
 	targetsObj := tuf_metadata.Targets(time.Now().Add(365 * 24 * time.Hour))
 	targetsObj.Signed.Version = 2
@@ -2831,11 +2911,8 @@ func TestPostMetadataSign_Targets_S3UnavailableDuringVerification_ReturnsBadRequ
 
 	PostMetadataSign(c, client)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code, "S3 error during targets verification must return 400, not silent 200")
-	var body map[string]interface{}
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
-	assert.Equal(t, "Signature Failed", body["message"])
-	assert.Contains(t, body["error"], "failed to find trusted targets metadata")
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{"message":"Signature Failed","error":"Failed to load trusted metadata"}`, w.Body.String())
 }
 
 // mustBuildTargetsJSON serialises a go-tuf Targets metadata object to canonical JSON bytes.

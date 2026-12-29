@@ -14,6 +14,14 @@ import (
 // ErrAppNotFound reports that the requested app does not belong to the caller.
 var ErrAppNotFound = errors.New("app_name not found in apps_meta collection")
 
+// ErrParamCheckFailed replaces a database error met while checking request parameters, so it never reaches the client.
+var ErrParamCheckFailed = errors.New("failed to check parameters")
+
+func paramCheckFailed(err error) error {
+	logrus.Errorf("Failed to check request parameters: %v", err)
+	return ErrParamCheckFailed
+}
+
 // UpdaterNotSupported is the updater CheckPlatformsLatest resolves when the platform does not offer the requested one.
 const UpdaterNotSupported = "updater not supported"
 
@@ -33,7 +41,7 @@ func CheckPlatforms(input, owner string, db *mongo.Database, ctx *gin.Context) e
 		filter := bson.M{"platform_name": bson.M{"$exists": true}}
 		count, err := db.Collection("apps_meta").CountDocuments(ctx, filter)
 		if err != nil {
-			return err
+			return paramCheckFailed(err)
 		}
 
 		if count > 0 {
@@ -45,7 +53,7 @@ func CheckPlatforms(input, owner string, db *mongo.Database, ctx *gin.Context) e
 	// Check if the platform exists in the database
 	cursor, err := db.Collection("apps_meta").Find(ctx, bson.M{"platform_name": input, "owner": owner})
 	if err != nil {
-		return err
+		return paramCheckFailed(err)
 	}
 	defer cursor.Close(ctx)
 
@@ -63,7 +71,7 @@ func CheckArchsLatest(input, owner string, db *mongo.Database, ctx *gin.Context)
 		filter := bson.M{"arch_id": bson.M{"$exists": true}}
 		count, err := db.Collection("apps_meta").CountDocuments(ctx, filter)
 		if err != nil {
-			return "", err
+			return "", paramCheckFailed(err)
 		}
 
 		if count > 0 {
@@ -75,7 +83,7 @@ func CheckArchsLatest(input, owner string, db *mongo.Database, ctx *gin.Context)
 		// Check if the channel exists in the database
 		cursor, err := db.Collection("apps_meta").Find(ctx, bson.M{"arch_id": input, "owner": owner})
 		if err != nil {
-			return "", err
+			return "", paramCheckFailed(err)
 		}
 		defer cursor.Close(ctx)
 
@@ -92,7 +100,7 @@ func CheckArchs(input, owner string, db *mongo.Database, ctx *gin.Context) error
 		filter := bson.M{"arch_id": bson.M{"$exists": true}}
 		count, err := db.Collection("apps_meta").CountDocuments(ctx, filter)
 		if err != nil {
-			return err
+			return paramCheckFailed(err)
 		}
 
 		if count > 0 {
@@ -104,7 +112,7 @@ func CheckArchs(input, owner string, db *mongo.Database, ctx *gin.Context) error
 	// Check if the channel exists in the database
 	cursor, err := db.Collection("apps_meta").Find(ctx, bson.M{"arch_id": input, "owner": owner})
 	if err != nil {
-		return err
+		return paramCheckFailed(err)
 	}
 	defer cursor.Close(ctx)
 
@@ -122,7 +130,7 @@ func CheckChannels(input, owner string, db *mongo.Database, ctx *gin.Context) er
 		filter := bson.M{"channel_name": bson.M{"$exists": true}}
 		count, err := db.Collection("apps_meta").CountDocuments(ctx, filter)
 		if err != nil {
-			return err
+			return paramCheckFailed(err)
 		}
 
 		if count > 0 {
@@ -134,7 +142,7 @@ func CheckChannels(input, owner string, db *mongo.Database, ctx *gin.Context) er
 	// Check if the channel exists in the database
 	cursor, err := db.Collection("apps_meta").Find(ctx, bson.M{"channel_name": input, "owner": owner})
 	if err != nil {
-		return err
+		return paramCheckFailed(err)
 	}
 	defer cursor.Close(ctx)
 
@@ -156,7 +164,7 @@ func CheckPlatformsLatest(input, updater, owner string, db *mongo.Database, ctx 
 		count, err := db.Collection("apps_meta").CountDocuments(ctx, filter)
 		if err != nil {
 			logrus.Debugf("Error counting documents: %v", err)
-			return "", "", err
+			return "", "", paramCheckFailed(err)
 		}
 
 		logrus.Debugf("Found %d documents with platform_name field", count)
@@ -173,7 +181,7 @@ func CheckPlatformsLatest(input, updater, owner string, db *mongo.Database, ctx 
 		cursor, err := db.Collection("apps_meta").Find(ctx, bson.M{"platform_name": input, "owner": owner})
 		if err != nil {
 			logrus.Debugf("Error finding platform '%s': %v", input, err)
-			return "", "", err
+			return "", "", paramCheckFailed(err)
 		}
 		defer cursor.Close(ctx)
 
@@ -187,7 +195,7 @@ func CheckPlatformsLatest(input, updater, owner string, db *mongo.Database, ctx 
 			cursor, err = db.Collection("apps_meta").Find(ctx, bson.M{"platform_name": input, "owner": owner})
 			if err != nil {
 				logrus.Debugf("Error finding platform '%s' for updater check: %v", input, err)
-				return "", "", err
+				return "", "", paramCheckFailed(err)
 			}
 			defer cursor.Close(ctx)
 

@@ -43,7 +43,7 @@ func (c *appRepository) CreateDocument(collectionName string, document bson.D, u
 		if mongoErr, ok := err.(mongo.WriteException); ok {
 			for _, writeErr := range mongoErr.WriteErrors {
 				if writeErr.Code == 11000 && strings.Contains(writeErr.Message, uniqueKey) {
-					return nil, fmt.Errorf("%s with this name already exists", keyType)
+					return nil, clientErrorf("%s with this name already exists", keyType)
 				}
 			}
 		}
@@ -264,7 +264,7 @@ func (c *appRepository) ensureAppNameFree(ctx context.Context, appName, owner st
 			return err
 		}
 		if doc.Owner == owner {
-			return errors.New("app with this name already exists")
+			return clientErrorf("app with this name already exists")
 		}
 	}
 	return cursor.Err()
@@ -313,7 +313,7 @@ func isVersionIndexDuplicate(err error) bool {
 }
 
 // ErrVersionChannelMismatch rejects adding artifacts to an existing version from another channel.
-var ErrVersionChannelMismatch = errors.New("this version already exists in another channel; the channel of a version cannot be changed")
+var ErrVersionChannelMismatch = clientErrorf("this version already exists in another channel; the channel of a version cannot be changed")
 
 // IsDuplicateCheckIgnored reports whether several artifacts of this extension may share
 // one (version, platform, arch).
@@ -396,7 +396,7 @@ func (c *appRepository) Upload(ctxQuery map[string]interface{}, appLink, extensi
 		// Check if the team user has permission to upload apps
 		if !teamUser.Permissions.Apps.Upload {
 			logrus.Debugf("Team user %s does not have permission to upload apps", owner)
-			return nil, errors.New("you don't have permission to upload apps")
+			return nil, accessDenied("you don't have permission to upload apps")
 		}
 
 		// Set owner to the team user's admin for database operations
@@ -415,7 +415,7 @@ func (c *appRepository) Upload(ctxQuery map[string]interface{}, appLink, extensi
 	err = metaCollection.FindOne(ctx, metaFilter).Decode(&appMeta)
 	if err != nil {
 		logrus.Debugf("Error finding app meta: %v", err)
-		return nil, fmt.Errorf("app_name not found in apps_meta collection or you don't have permission to access it")
+		return nil, clientErrorf("app_name not found in apps_meta collection or you don't have permission to access it")
 	}
 	logrus.Debugf("Found app meta with ID: %s", appMeta.ID.Hex())
 
@@ -436,7 +436,7 @@ func (c *appRepository) Upload(ctxQuery map[string]interface{}, appLink, extensi
 		err = metaCollection.FindOne(ctx, channelFilter).Decode(&channelMeta)
 		if err != nil {
 			logrus.Debugf("Error finding channel meta: %v", err)
-			return nil, fmt.Errorf("channel not found in apps_meta collection or you don't have permission to access it")
+			return nil, clientErrorf("channel not found in apps_meta collection or you don't have permission to access it")
 		}
 		logrus.Debugf("Found channel meta with ID: %s", channelMeta.ID.Hex())
 
@@ -455,7 +455,7 @@ func (c *appRepository) Upload(ctxQuery map[string]interface{}, appLink, extensi
 		err = metaCollection.FindOne(ctx, platformFilter).Decode(&platformMeta)
 		if err != nil {
 			logrus.Debugf("Error finding platform meta: %v", err)
-			return nil, fmt.Errorf("platform not found in apps_meta collection or you don't have permission to access it")
+			return nil, clientErrorf("platform not found in apps_meta collection or you don't have permission to access it")
 		}
 		logrus.Debugf("Found platform meta with ID: %s", platformMeta.ID.Hex())
 
@@ -474,7 +474,7 @@ func (c *appRepository) Upload(ctxQuery map[string]interface{}, appLink, extensi
 		err = metaCollection.FindOne(ctx, archFilter).Decode(&archMeta)
 		if err != nil {
 			logrus.Debugf("Error finding arch meta: %v", err)
-			return nil, fmt.Errorf("arch not found in apps_meta collection or you don't have permission to access it")
+			return nil, clientErrorf("arch not found in apps_meta collection or you don't have permission to access it")
 		}
 		logrus.Debugf("Found arch meta with ID: %s", archMeta.ID.Hex())
 
@@ -516,7 +516,7 @@ func (c *appRepository) Upload(ctxQuery map[string]interface{}, appLink, extensi
 				if repeatable && artifact.Link == appLink || !repeatable && artifact.Package == extension {
 					msg := "app with this name, version, platform, architecture and extension already exists"
 					logrus.Debugf("Upload function in mongod/create.go: %s", msg)
-					return msg, errors.New(msg)
+					return msg, clientErrorf("%s", msg)
 				}
 			}
 
@@ -581,7 +581,7 @@ func (c *appRepository) Upload(ctxQuery map[string]interface{}, appLink, extensi
 			if appendResult.MatchedCount == 0 {
 				msg := "app with this name, version, platform, architecture and extension already exists"
 				logrus.Debugf("Upload function in mongod/create.go: %s (concurrent upload)", msg)
-				return msg, errors.New(msg)
+				return msg, clientErrorf("%s", msg)
 			}
 
 			uploadResult = appData.ID

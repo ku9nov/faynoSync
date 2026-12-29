@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	db "faynoSync/mongod"
+	"faynoSync/server/handler/apierr"
 	"faynoSync/server/handler/create"
 	"faynoSync/server/handler/info"
 	"faynoSync/server/model"
@@ -203,19 +204,25 @@ func UpdateItem(c *gin.Context, repository db.AppRepository, itemType string) {
 		return
 	}
 	if resultError != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": resultError.Error()})
+		logrus.Errorf("Failed to update %s: %v", itemType, resultError)
+		message := apierr.ClientMessage(resultError, "failed to update "+itemType)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 		return
 	}
 
 	if itemType == "app" && shouldSyncReportKey && hasCurrentAppState && previousReports != requestedReports {
 		if requestedReports {
 			if _, createReportKeyErr := repository.CreateReportKey(appObjectID, owner, ctx); createReportKeyErr != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": createReportKeyErr.Error()})
+				logrus.Errorf("Failed to create report key of app %s: %v", appObjectID.Hex(), createReportKeyErr)
+				message := apierr.ClientMessage(createReportKeyErr, "failed to create report key")
+				c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 				return
 			}
 		} else {
 			if _, deleteReportKeyErr := repository.DeleteReportKey(appObjectID, owner, ctx); deleteReportKeyErr != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": deleteReportKeyErr.Error()})
+				logrus.Errorf("Failed to delete report key of app %s: %v", appObjectID.Hex(), deleteReportKeyErr)
+				message := apierr.ClientMessage(deleteReportKeyErr, "failed to delete report key")
+				c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 				return
 			}
 		}
@@ -261,7 +268,7 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 
 	ctxQueryMap, err := utils.ValidateUpdateParams(c, db, s3Owner)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		apierr.RespondInvalidParams(c, err)
 		return
 	}
 	// Add intermediate field to ctxQueryMap if it exists in the request
@@ -479,7 +486,8 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 				if publishEvent != "" {
 					create.EmitVersionEvent(repository, appID, objID, publishEvent, owner)
 				}
-				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				message := apierr.ClientMessage(err, "failed to update app version")
+				c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 				return
 			}
 			result = versionUpdate.Updated
@@ -493,7 +501,8 @@ func UpdateSpecificApp(c *gin.Context, repository db.AppRepository, db *mongo.Da
 		versionUpdate, err := repository.UpdateSpecificApp(objID, owner, ctxQueryMap, "", "", c.Request.Context())
 		if err != nil {
 			logrus.Error(err)
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			message := apierr.ClientMessage(err, "failed to update app version")
+			c.JSON(http.StatusInternalServerError, gin.H{"error": message})
 			return
 		}
 		result = versionUpdate.Updated

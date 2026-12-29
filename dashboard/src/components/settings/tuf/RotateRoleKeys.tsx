@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import axiosInstance, { type ApiError } from '@/config/axios';
 import { useToast } from '@/hooks/useToast';
 import { deleteSigningMetadata } from '@/components/settings/tuf/deleteSigningMetadata';
+import { isThresholdNotMetError } from '@/components/settings/tuf/utils';
 import { MetadataUpdatePanel } from '@/components/settings/tuf/MetadataUpdatePanel';
 import { Dropdown } from '@/components/common/Dropdown';
 import type { TufMetadata, TufMetadataEnvelope } from '@/components/settings/tuf/types';
@@ -16,16 +17,6 @@ interface RotateRoleKeysProps {
 }
 
 type BuiltInRole = 'timestamp' | 'snapshot' | 'targets';
-
-const isThresholdNotMetError = (message: string): boolean => {
-  const normalized = message.toLowerCase();
-  return (
-    normalized.includes('threshold not reached') ||
-    normalized.includes('not enough signatures') ||
-    normalized.includes('new root not signed by trusted root') ||
-    normalized.includes('progress:')
-  );
-};
 
 const normalizeTrustedRootMetadata = (value: unknown): TufMetadata | null => {
   if (!value) {
@@ -81,6 +72,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
   const [showRootMetadataStep1, setShowRootMetadataStep1] = useState(false);
   const [showRootMetadataStep4, setShowRootMetadataStep4] = useState(false);
   const [loadingRootMetadata, setLoadingRootMetadata] = useState(false);
+  const rootAutoLoadTried = useRef(false);
 
   const [metadataPayload, setMetadataPayload] = useState('');
   const [metadataPayloadError, setMetadataPayloadError] = useState('');
@@ -112,6 +104,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
   useEffect(() => {
     setRootMetadata(null);
     setRootMetadataAppName(null);
+    rootAutoLoadTried.current = false;
   }, [selectedApp]);
 
 
@@ -154,14 +147,20 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
   };
 
   useEffect(() => {
-    if (!showRotateRoleKeys || !selectedApp || !isBootstrapSuccess || loadingRootMetadata) {
+    if (!showRotateRoleKeys) {
+      rootAutoLoadTried.current = false;
+      return;
+    }
+
+    if (!selectedApp || !isBootstrapSuccess || loadingRootMetadata || rootAutoLoadTried.current) {
       return;
     }
     if (rootMetadata && rootMetadataAppName === selectedApp) {
       return;
     }
+    rootAutoLoadTried.current = true;
     void fetchCurrentRootMetadata(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchCurrentRootMetadata is recreated every render; adding it would refetch in a loop after a failed load
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- fetchCurrentRootMetadata is recreated every render
   }, [
     showRotateRoleKeys,
     selectedApp,
@@ -361,7 +360,7 @@ export const RotateRoleKeys: React.FC<RotateRoleKeysProps> = ({
     } catch (e) {
       const error = e as ApiError;
       const errorMessage = error.response?.data?.message || error.response?.data?.error || error.message || 'Failed to check metadata status';
-      if (errorMessage.includes('not enough signatures') || errorMessage.includes('threshold not reached')) {
+      if (isThresholdNotMetError(errorMessage)) {
         setMetadataStatusResult('threshold-not-met');
       } else {
         setMetadataStatusResult('error');

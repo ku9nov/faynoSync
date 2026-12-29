@@ -195,7 +195,7 @@ func (c *appRepository) DeleteDocument(collectionName string, id primitive.Objec
 	err := collection.FindOne(ctx, filter).Decode(&existingDoc)
 	if err != nil {
 		if err == mongo.ErrNoDocuments {
-			return 0, fmt.Errorf("no document found with ID %s", id)
+			return 0, clientErrorf("no document found with ID %s", id)
 		}
 		return 0, fmt.Errorf("error retrieving document with ID %s: %s", id, err.Error())
 	}
@@ -232,7 +232,7 @@ func (c *appRepository) DeleteDocument(collectionName string, id primitive.Objec
 	if err == nil {
 		// User is a team user, check if the document belongs to their admin
 		if docOwner != teamUser.Owner {
-			return 0, fmt.Errorf("you don't have permission to delete this %s", keyType)
+			return 0, accessDenied("you don't have permission to delete this %s", keyType)
 		}
 
 		// Check if the user has specific permissions for this resource type
@@ -255,7 +255,7 @@ func (c *appRepository) DeleteDocument(collectionName string, id primitive.Objec
 				}
 
 				if !channelAllowed {
-					return 0, fmt.Errorf("you don't have permission to delete this channel as it's not in your allowed channels list")
+					return 0, accessDenied("you don't have permission to delete this channel as it's not in your allowed channels list")
 				}
 			}
 		case "platform":
@@ -275,7 +275,7 @@ func (c *appRepository) DeleteDocument(collectionName string, id primitive.Objec
 				}
 
 				if !platformAllowed {
-					return 0, fmt.Errorf("you don't have permission to delete this platform as it's not in your allowed platforms list")
+					return 0, accessDenied("you don't have permission to delete this platform as it's not in your allowed platforms list")
 				}
 			}
 		case "arch":
@@ -295,7 +295,7 @@ func (c *appRepository) DeleteDocument(collectionName string, id primitive.Objec
 				}
 
 				if !archAllowed {
-					return 0, fmt.Errorf("you don't have permission to delete this arch as it's not in your allowed archs list")
+					return 0, accessDenied("you don't have permission to delete this arch as it's not in your allowed archs list")
 				}
 			}
 		case "app":
@@ -315,18 +315,18 @@ func (c *appRepository) DeleteDocument(collectionName string, id primitive.Objec
 				}
 
 				if !appAllowed {
-					return 0, fmt.Errorf("you don't have permission to delete this app as it's not in your allowed apps list")
+					return 0, accessDenied("you don't have permission to delete this app as it's not in your allowed apps list")
 				}
 			}
 		}
 
 		if !hasPermission {
-			return 0, fmt.Errorf("you don't have permission to delete this %s", keyType)
+			return 0, accessDenied("you don't have permission to delete this %s", keyType)
 		}
 	} else {
 		// User is not a team user, check if they own the document
 		if docOwner != owner {
-			return 0, fmt.Errorf("you don't have permission to delete this %s", keyType)
+			return 0, accessDenied("you don't have permission to delete this %s", keyType)
 		}
 	}
 
@@ -365,7 +365,10 @@ func (c *appRepository) DeleteDocument(collectionName string, id primitive.Objec
 
 	err = checkRelatedApps.FindOne(ctx, relatedFilter).Decode(&foundDoc)
 	if err == nil {
-		return 0, fmt.Errorf("you can't delete this item because it is related to other items")
+		return 0, clientErrorf("you can't delete this item because it is related to other items")
+	}
+	if !errors.Is(err, mongo.ErrNoDocuments) {
+		return 0, fmt.Errorf("find items related to %s %s: %w", keyType, id.Hex(), err)
 	}
 
 	deleteResult, err := collection.DeleteOne(ctx, filter)

@@ -126,10 +126,10 @@ func TestLoginRejectedByIPDoesNotCountUsername(t *testing.T) {
 	server, rdb := setupRateLimitTest(t)
 	db := unreachableDatabase(t)
 
-	server.Set(loginIPLimit(ipContext("10.0.0.1")).bucketKey(fixedNow), fmt.Sprint(loginPerIPPerMinute))
+	server.Set(loginIPLimit(ipContext("10.0.0.1")).BucketKey(fixedNow), fmt.Sprint(loginPerIPPerMinute))
 	assertRateLimited(t, doLogin(t, db, rdb, "10.0.0.1", loginBody("admin")), "30")
 
-	if server.Exists(loginUsernameLimit("admin").bucketKey(fixedNow)) {
+	if server.Exists(loginUsernameLimit("admin").BucketKey(fixedNow)) {
 		t.Fatal("username counter must not be touched when the IP limit rejects")
 	}
 }
@@ -173,10 +173,10 @@ func TestResetRateLimit(t *testing.T) {
 	server, rdb := setupRateLimitTest(t)
 
 	limit := loginUsernameLimit("admin")
-	server.Set(limit.bucketKey(fixedNow), "4")
+	server.Set(limit.BucketKey(fixedNow), "4")
 	resetRateLimit(context.Background(), rdb, limit, fixedNow)
 
-	if server.Exists(limit.bucketKey(fixedNow)) {
+	if server.Exists(limit.BucketKey(fixedNow)) {
 		t.Fatal("username counter should be removed after a successful login")
 	}
 }
@@ -249,15 +249,4 @@ func ipContext(ip string) *gin.Context {
 	c.Request = httptest.NewRequest(http.MethodPost, "/", nil)
 	c.Request.RemoteAddr = ip + ":1234"
 	return c
-}
-
-func TestClientIPKeyGroupsIPv6By64(t *testing.T) {
-	a := clientIPKey(ipContext("[2001:db8:1:2:aaaa::1]"))
-	b := clientIPKey(ipContext("[2001:db8:1:2:bbbb::2]"))
-	if a != b || a != "2001:db8:1:2::/64" {
-		t.Fatalf("expected shared /64 bucket, got %s and %s", a, b)
-	}
-	if got := clientIPKey(ipContext("10.0.0.1")); got != "10.0.0.1" {
-		t.Fatalf("expected IPv4 unchanged, got %s", got)
-	}
 }

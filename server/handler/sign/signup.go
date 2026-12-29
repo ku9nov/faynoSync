@@ -3,8 +3,10 @@ package sign
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"faynoSync/mongod"
 	"faynoSync/server/model"
+	"faynoSync/server/ratelimit"
 	"faynoSync/server/utils"
 	"net/http"
 	"os"
@@ -12,11 +14,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis/v8"
+	"github.com/sirupsen/logrus"
 	"go.mongodb.org/mongo-driver/mongo"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func SignUp(c *gin.Context, database *mongo.Database, client *mongo.Client, rdb *redis.Client) {
-	if !enforceRateLimits(c, rdb, []rateLimit{signupIPLimit(c), signupGlobalLimit}, timeNow()) {
+	if !enforceRateLimits(c, rdb, []ratelimit.Limit{signupIPLimit(c), signupGlobalLimit}, timeNow()) {
 		return
 	}
 
@@ -29,6 +33,10 @@ func SignUp(c *gin.Context, database *mongo.Database, client *mongo.Client, rdb 
 	apiKey := os.Getenv("API_KEY")
 	if apiKey == "" || subtle.ConstantTimeCompare([]byte(creds.SecretKey), []byte(apiKey)) != 1 {
 		c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "wrong api key"})
+		return
+	}
+	if creds.Username == "" || creds.Password == "" {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": "username and password are required"})
 		return
 	}
 	if err := utils.ValidateAdminUsername(creds.Username); err != nil {
@@ -47,8 +55,11 @@ func SignUp(c *gin.Context, database *mongo.Database, client *mongo.Client, rdb 
 		return
 	}
 	err = mongod.CreateUser(client, database, &creds)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err})
+	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "password must be at most 72 bytes"})
+	} else if err != nil {
+		logrus.Errorf("Failed to create admin user %s: %v", creds.Username, err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to create user"})
 	} else {
 		c.JSON(http.StatusOK, gin.H{"result": "Successfully created admin user."})
 	}

@@ -2,6 +2,10 @@ package metadata
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -11,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	tuf_metadata "github.com/theupdateframework/go-tuf/v2/metadata"
 
+	"faynoSync/server/tuf/models"
 	tuf_storage "faynoSync/server/tuf/storage"
 )
 
@@ -154,4 +159,82 @@ func TestLoadAnchoredRoot_NoAnchor_UnsignedV1_Refused(t *testing.T) {
 	_, anchored, err := anchoredRootDigests(context.Background(), redisClient, "admin", "app")
 	require.NoError(t, err)
 	assert.Zero(t, anchored)
+}
+
+// Regression: the reason of a refusal was hidden together with storage errors, and the dashboard could not tell
+// missing signatures from an outage. Storage holds a forged v2, so v3 passes the check against storage only.
+// To verify: In PostMetadataSign answer with the fixed text only; test will fail (no reason).
+func TestPostMetadataSign_RootRefusedByAnchor_ShowsReason(t *testing.T) {
+	chain := newRootChain(t, 1)
+	forged := newRootChain(t, 3).bodies
+	serveRoots(t, map[int64][]byte{1: chain.bodies[1], 2: forged[2]})
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	require.NoError(t, anchorRootVersion(context.Background(), client, "admin", "app", 1, chain.bodies[1]))
+	mr.Set("BOOTSTRAP_admin_app", "done")
+	mr.Set("ROOT_SIGNING_admin_app", string(forged[3]))
+	var staged models.RootMetadata
+	require.NoError(t, json.Unmarshal(forged[3], &staged))
+	c, w := makePostMetadataSignContext("admin", "app", models.MetadataSignPostPayload{Role: "root", Signature: staged.Signatures[0]})
+
+	PostMetadataSign(c, client)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	var body map[string]string
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.Contains(t, body["error"], "Failed to finalize metadata: refusing to use root v2: not a trusted successor of v1")
+	assert.Contains(t, body["error"], "new root not signed by trusted root")
+}
+
+// To verify: In PostMetadataRotate answer with the fixed text only; test will fail (no reason).
+func TestPostMetadataRotate_RootRefusedByAnchor_ShowsReason(t *testing.T) {
+	chain := newRootChain(t, 2)
+	serveRoots(t, map[int64][]byte{1: chain.bodies[1]})
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	require.NoError(t, anchorRootVersion(context.Background(), client, "admin", "app", 1, []byte("another root")))
+	mr.Set("BOOTSTRAP_admin_app", "done")
+	var newRoot models.RootMetadata
+	require.NoError(t, json.Unmarshal(chain.bodies[2], &newRoot))
+	c, w := makePostMetadataRotateContext("admin", "app", models.MetadataPostPayload{Metadata: map[string]models.RootMetadata{"root": newRoot}})
+
+	PostMetadataRotate(c, client)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.JSONEq(t, `{
+		"message": "Metadata Update Failed",
+		"error": "Failed to finalize update: refusing to use root v1: stored file does not match the anchored digest"
+	}`, w.Body.String())
+}
+
+// To verify: In finalizeFailureMessage append err.Error() for every error; test will fail (Redis host shown).
+func TestFinalizeFailureMessage(t *testing.T) {
+	raw := errors.New("dial tcp redis.internal:6379: connection refused")
+	for name, tt := range map[string]struct {
+		err  error
+		want string
+	}{
+		"storage error":                    {fmt.Errorf("failed to upload root metadata to S3: %w", raw), "failed"},
+		"storage error worded as refusal":  {fmt.Errorf("refusing to persist root v2: %w", raw), "failed"},
+		"refusal":                          {refusef("targets metadata is expired"), "failed: targets metadata is expired"},
+		"refusal inside a storage message": {fmt.Errorf("%w: %w", raw, refusef("wrong version")), "failed: wrong version"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, finalizeFailureMessage("failed", tt.err))
+		})
+	}
+	assert.ErrorIs(t, refusef("refused: %w", errRootSignaturesMissing), errRootSignaturesMissing)
+}
+
+// To verify: In downloadRootVersion build the version error with fmt.Errorf; test will fail (reason hidden).
+func TestLoadAnchoredRoot_WrongDeclaredVersion_ShownToSigner(t *testing.T) {
+	chain := newRootChain(t, 3)
+	serveRoots(t, map[int64][]byte{1: chain.bodies[1], 2: chain.bodies[3]})
+	redisClient := newTestRedis(t)
+	require.NoError(t, anchorRootVersion(context.Background(), redisClient, "admin", "app", 1, chain.bodies[1]))
+
+	_, _, err := LoadAnchoredRoot(context.Background(), redisClient, "admin", "app", t.TempDir())
+
+	require.EqualError(t, err, "2.root.json declares version 3")
+	assertShownToSigner(t, err)
 }

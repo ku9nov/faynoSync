@@ -2,6 +2,7 @@ package sign
 
 import (
 	"context"
+	"faynoSync/server/ratelimit"
 	"faynoSync/server/utils"
 	"net/http"
 	"sync"
@@ -33,7 +34,7 @@ type loginPrincipal struct {
 
 func Login(c *gin.Context, database *mongo.Database, rdb *redis.Client) {
 	now := timeNow()
-	if !enforceRateLimits(c, rdb, []rateLimit{loginIPLimit(c)}, now) {
+	if !enforceRateLimits(c, rdb, []ratelimit.Limit{loginIPLimit(c)}, now) {
 		return
 	}
 
@@ -49,7 +50,7 @@ func Login(c *gin.Context, database *mongo.Database, rdb *redis.Client) {
 	}
 
 	usernameLimit := loginUsernameLimit(credentials.Username)
-	if !enforceRateLimits(c, rdb, []rateLimit{usernameLimit}, now) {
+	if !enforceRateLimits(c, rdb, []ratelimit.Limit{usernameLimit}, now) {
 		return
 	}
 

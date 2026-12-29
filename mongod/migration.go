@@ -7,9 +7,11 @@ import (
 	"faynoSync/server/utils"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/golang-migrate/migrate/v4"
 	"github.com/golang-migrate/migrate/v4/database/mongodb"
+	"github.com/golang-migrate/migrate/v4/source"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
@@ -17,6 +19,8 @@ import (
 	"go.mongodb.org/mongo-driver/bson/primitive"
 	"go.mongodb.org/mongo-driver/mongo"
 )
+
+const migrationCheckTimeout = 5 * time.Second
 
 //go:embed migrations/*.json
 var migrationsFS embed.FS
@@ -124,4 +128,47 @@ func RunMigrationsDown(client *mongo.Client, dbName string) error {
 	}
 	logrus.Infoln("Migrations rollback completed")
 	return nil
+}
+
+func latestMigration() (int, error) {
+	files, err := migrationsFS.ReadDir("migrations")
+	if err != nil {
+		return 0, err
+	}
+	last, err := source.Parse(files[len(files)-1].Name())
+	if err != nil {
+		return 0, err
+	}
+	return int(last.Version), nil
+}
+
+// WarnPendingMigrations only logs and never stops the server: in Docker, migrate up runs inside the started container.
+func WarnPendingMigrations(database *mongo.Database) {
+	latest, err := latestMigration()
+	if err != nil {
+		logrus.Errorf("Failed to read the migrations of this build: %v", err)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), migrationCheckTimeout)
+	defer cancel()
+	var applied struct {
+		Version int  `bson:"version"`
+		Dirty   bool `bson:"dirty"`
+	}
+	err = database.Collection(mongodb.DefaultMigrationsCollection).FindOne(ctx, bson.M{}).Decode(&applied)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		logrus.Errorf("Failed to read the applied database migration: %v", err)
+		return
+	}
+
+	switch {
+	case applied.Dirty:
+		logrus.Errorf("Database migration %d is dirty: it failed or is still running. If it failed, fix the cause, undo the changes it already made, set the last applied version and dirty: false in the %s collection, then run: faynoSync migrate up",
+			applied.Version, mongodb.DefaultMigrationsCollection)
+	case applied.Version <= 0:
+		logrus.Warn("No database migrations are applied. Run: faynoSync migrate up")
+	case applied.Version < latest:
+		logrus.Warnf("Database migrations are behind: applied %d, this build needs %d. Run: faynoSync migrate up", applied.Version, latest)
+	}
 }

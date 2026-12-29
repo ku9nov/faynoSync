@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"errors"
 	"faynoSync/server/utils"
 	"net/http"
 	"time"
@@ -80,6 +81,10 @@ func UpdateAdmin(c *gin.Context, database *mongo.Database) {
 		hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
 			logrus.Errorf("Failed to hash password: %v", err)
+			if errors.Is(err, bcrypt.ErrPasswordTooLong) {
+				c.JSON(http.StatusBadRequest, gin.H{"error": "password must be at most 72 bytes"})
+				return
+			}
 			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to process password"})
 			return
 		}
